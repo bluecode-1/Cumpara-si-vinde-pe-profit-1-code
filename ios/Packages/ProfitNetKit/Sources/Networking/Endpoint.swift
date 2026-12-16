@@ -7,6 +7,16 @@ public enum HTTPMethod: String, Sendable {
     case put = "PUT"
     case patch = "PATCH"
     case delete = "DELETE"
+
+    /// `POST`, `PUT` and `PATCH` carry an `Idempotency-Key` header.
+    public var isMutating: Bool {
+        switch self {
+        case .post, .put, .patch:
+            return true
+        case .get, .delete:
+            return false
+        }
+    }
 }
 
 /// Describes one API call: method, path relative to the base URL, optional

@@ -13,9 +13,7 @@ struct InterestsView: View {
             subtitle: L10n.string(.interestsSubtitle)
         ) {
             if viewModel.state.isLoading {
-                ProgressView()
-                    .frame(maxWidth: .infinity)
-                    .accessibilityHidden(true)
+                PNLoadingIndicator()
             }
 
             VStack(alignment: .leading, spacing: PNSpacing.xs) {
@@ -26,6 +24,14 @@ struct InterestsView: View {
             }
 
             ErrorMessageView(error: viewModel.state.error)
+
+            if viewModel.state.loadFailed {
+                PNButton(L10n.string(.actionRetry), kind: .secondary) {
+                    Task { await viewModel.retryLoad() }
+                }
+                .disabled(viewModel.state.isLoading || viewModel.state.isSubmitting)
+                .accessibilityIdentifier(OnboardingID.interestsRetry)
+            }
         } actions: {
             PNButton(L10n.string(.actionFinish), isLoading: viewModel.state.isSubmitting) {
                 Task { await viewModel.finish() }

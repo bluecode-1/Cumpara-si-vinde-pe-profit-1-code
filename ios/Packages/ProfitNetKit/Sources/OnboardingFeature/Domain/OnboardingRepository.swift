@@ -7,11 +7,13 @@ public protocol OnboardingRepository: Sendable {
     /// `POST /auth/otp/request`. `phone` must be E.164.
     func requestCode(phone: String) async throws -> OTPChallenge
 
-    /// `POST /auth/otp/verify`. On success the tokens are stored securely
-    /// and the authenticated user is returned.
+    /// `POST /auth/otp/verify`. On success the session is established (the
+    /// tokens are stored securely through the session owner) and the
+    /// authenticated user is returned.
     func verifyCode(challengeId: String, code: String) async throws -> Me
 
-    /// `PUT /me/consents`.
+    /// `PUT /me/consents`. Each consent carries the policy version from the
+    /// build configuration.
     func saveConsents(_ consents: [ConsentInput]) async throws
 
     /// `PATCH /me` with `displayName`.
@@ -36,4 +38,11 @@ public protocol OnboardingRepository: Sendable {
 
     /// Saves the progress locally so the flow can be resumed.
     func saveProgress(_ progress: OnboardingProgress) async
+
+    /// Deletes the locally saved progress. Never throws.
+    func clearProgress() async
+
+    /// Whether a session (tokens) is stored. A secure-storage read failure
+    /// is logged and reported as `false`; nothing is deleted in that case.
+    func hasSession() async -> Bool
 }

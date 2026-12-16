@@ -5,9 +5,12 @@ import Foundation
 public enum LocationOutcome: Equatable, Sendable {
     /// The (unrounded) current position.
     case located(GeoPoint)
-    /// The user refused the permission, or location is restricted.
+    /// The user refused the permission, or location is restricted or
+    /// switched off. iOS does not ask again: only the Settings app can
+    /// change it.
     case denied
-    /// Permission was granted but no position could be determined.
+    /// Permission was granted but no position could be determined (no fix,
+    /// timeout).
     case unavailable
 }
 

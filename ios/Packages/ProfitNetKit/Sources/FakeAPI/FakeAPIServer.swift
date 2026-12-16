@@ -26,7 +26,10 @@ struct FakeAPIResponse {
 /// - any valid phone number gets the "code sent" fixture;
 /// - code `123456` authenticates, any other code returns `OTP_INVALID` (422);
 /// - `PATCH /me` and `PUT /me/consents` keep their changes in memory for the
-///   lifetime of the process.
+///   lifetime of the process; `GET /me` returns them (start-up
+///   reconciliation).
+/// - Request headers such as `Idempotency-Key` and `Accept-Language` are
+///   accepted and ignored.
 final class FakeAPIServer: @unchecked Sendable {
     static let shared = FakeAPIServer()
 
@@ -134,8 +137,15 @@ final class FakeAPIServer: @unchecked Sendable {
         var user = currentMe()
 
         if let displayName = update["displayName"] as? String {
-            guard displayName.count >= 2, displayName.count <= 40 else {
-                return problem(status: 422, code: "VALIDATION_FAILED", title: "Validation failed")
+            // The contract counts Unicode code points (docs/06 §3).
+            let length = displayName.unicodeScalars.count
+            guard length >= 2, length <= 40 else {
+                return problem(
+                    status: 422,
+                    code: "VALIDATION_FAILED",
+                    title: "Validation failed",
+                    errors: ["displayName": ["length"]]
+                )
             }
             user["displayName"] = displayName
         }
@@ -246,13 +256,21 @@ final class FakeAPIServer: @unchecked Sendable {
         problem(status: 500, code: "FIXTURE_MISSING", title: "Missing fixture \(name)")
     }
 
-    private func problem(status: Int, code: String, title: String) -> FakeAPIResponse {
-        let object: [String: Any] = [
+    private func problem(
+        status: Int,
+        code: String,
+        title: String,
+        errors: [String: [String]]? = nil
+    ) -> FakeAPIResponse {
+        var object: [String: Any] = [
             "type": "about:blank",
             "title": title,
             "status": status,
             "code": code,
         ]
+        if let errors {
+            object["errors"] = errors
+        }
         let data = (try? JSONSerialization.data(withJSONObject: object, options: [])) ?? Data()
         return .problem(status, data)
     }

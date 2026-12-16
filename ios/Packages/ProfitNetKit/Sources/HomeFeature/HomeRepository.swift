@@ -8,21 +8,22 @@ public protocol HomeRepository: Sendable {
     /// `GET /me`. Throws `AppError`.
     func currentUser() async throws -> Me
 
-    /// `POST /auth/logout`, then deletes the local session (tokens and saved
-    /// onboarding progress). The local session is deleted even if the
+    /// Ends the session locally first (so that a refresh still in flight
+    /// cannot bring it back), then sends `POST /auth/logout` and deletes the
+    /// saved onboarding progress. The local session is deleted even if the
     /// request fails, so this never throws.
     func logout() async
 }
 
 public final class DefaultHomeRepository: HomeRepository {
     private let client: APIClient
-    private let tokenStore: TokenStore
     private let progressStore: OnboardingProgressStore
+    private let logger: AppLogger
 
-    public init(client: APIClient, tokenStore: TokenStore, progressStore: OnboardingProgressStore) {
+    public init(client: APIClient, progressStore: OnboardingProgressStore, logger: AppLogger = .disabled) {
         self.client = client
-        self.tokenStore = tokenStore
         self.progressStore = progressStore
+        self.logger = logger
     }
 
     public func currentUser() async throws -> Me {
@@ -36,16 +37,15 @@ public final class DefaultHomeRepository: HomeRepository {
     }
 
     public func logout() async {
-        do {
-            try await client.sendExpectingNoContent(APIEndpoints.logout())
-        } catch {
-            // Best effort: the refresh token family expires server-side anyway.
-        }
-        try? tokenStore.clear()
+        // Through the session owner: it ends the session (bumping its
+        // generation) before the best-effort server call, and the call never
+        // goes through refresh-on-401.
+        await client.sessionManager.signOut()
         do {
             try await progressStore.clear()
         } catch {
-            // Nothing else to do; a stale row is overwritten at the next sign-in.
+            // A stale row is overwritten at the next sign-in.
+            logger.error(.persistence, "progress_clear_failed", error: error)
         }
     }
 }

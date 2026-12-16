@@ -14,19 +14,41 @@ public struct ScreenError: Equatable, Sendable {
     }
 }
 
-/// Maps errors to user-facing message keys. Server `detail` is never shown.
+/// Maps errors to user-facing message keys (docs/06-flux-onboarding.md §7.8).
+/// Server `detail` is never shown.
 public enum ErrorMessages {
     public static func key(for error: Error) -> L10nKey {
         let appError = AppError.wrapping(error)
-        switch appError.code {
-        case AppError.Code.otpInvalid:
+        let code = appError.code
+        let status = appError.status ?? 0
+
+        if code == AppError.Code.otpInvalid {
             return .errorOtpInvalid
-        case AppError.Code.rateLimited:
-            return .errorRateLimited
-        case AppError.Code.network:
-            return .errorNetwork
-        default:
-            return .errorGeneric
         }
+        if appError.isRateLimited {
+            return .errorRateLimited
+        }
+        if code == AppError.Code.validationFailed {
+            return .errorValidation
+        }
+        if code == AppError.Code.unauthorized
+            || code == AppError.Code.refreshTokenInvalid
+            || status == 401 {
+            return .errorSessionExpired
+        }
+        if status == 400 || status == 422 {
+            // A validation status without a code the app knows.
+            return .errorValidation
+        }
+        if status >= 500 {
+            return .errorServer
+        }
+        if code == AppError.Code.timeout {
+            return .errorTimeout
+        }
+        if code == AppError.Code.network {
+            return .errorNetwork
+        }
+        return .errorGeneric
     }
 }

@@ -6,7 +6,7 @@ import XCTest
 @MainActor
 final class ConsentsViewModelTests: XCTestCase {
     func testOptionalConsentsAreUncheckedByDefault() {
-        let viewModel = ConsentsViewModel(repository: FakeOnboardingRepository())
+        let viewModel = ConsentsViewModel(repository: FakeOnboardingRepository(), configuration: TestData.configuration)
         XCTAssertFalse(viewModel.state.terms)
         XCTAssertFalse(viewModel.state.privacy)
         XCTAssertFalse(viewModel.state.marketing)
@@ -17,7 +17,7 @@ final class ConsentsViewModelTests: XCTestCase {
 
     func testCannotContinueUntilBothRequiredConsentsAreGiven() async {
         let repository = FakeOnboardingRepository()
-        let viewModel = ConsentsViewModel(repository: repository)
+        let viewModel = ConsentsViewModel(repository: repository, configuration: TestData.configuration)
 
         viewModel.state.terms = true
         XCTAssertFalse(viewModel.state.canContinue)
@@ -30,7 +30,7 @@ final class ConsentsViewModelTests: XCTestCase {
 
     func testSubmitSendsAllFiveConsentsWithThePolicyVersion() async {
         let repository = FakeOnboardingRepository()
-        let viewModel = ConsentsViewModel(repository: repository)
+        let viewModel = ConsentsViewModel(repository: repository, configuration: TestData.configuration)
         var didMoveOn = false
         viewModel.onSaved = { didMoveOn = true }
         viewModel.state.terms = true
@@ -52,10 +52,28 @@ final class ConsentsViewModelTests: XCTestCase {
         XCTAssertTrue(didMoveOn)
     }
 
+    func testPolicyVersionAndDocumentLinksComeFromTheConfiguration() async {
+        let repository = FakeOnboardingRepository()
+        let configuration = OnboardingConfiguration(
+            policyVersion: "2027-01",
+            termsURL: URL(string: "https://example.org/terms")!,
+            privacyURL: URL(string: "https://example.org/privacy")!
+        )
+        let viewModel = ConsentsViewModel(repository: repository, configuration: configuration)
+        XCTAssertEqual(viewModel.termsURL.absoluteString, "https://example.org/terms")
+        XCTAssertEqual(viewModel.privacyURL.absoluteString, "https://example.org/privacy")
+
+        viewModel.state.terms = true
+        viewModel.state.privacy = true
+        await viewModel.submit()
+
+        XCTAssertEqual(repository.savedConsents.first?.map(\.policyVersion), Array(repeating: "2027-01", count: 5))
+    }
+
     func testFailureShowsMessageAndStays() async {
         let repository = FakeOnboardingRepository()
         repository.saveConsentsError = .network
-        let viewModel = ConsentsViewModel(repository: repository)
+        let viewModel = ConsentsViewModel(repository: repository, configuration: TestData.configuration)
         var didMoveOn = false
         viewModel.onSaved = { didMoveOn = true }
         viewModel.state.terms = true
@@ -101,7 +119,7 @@ final class NameViewModelTests: XCTestCase {
         XCTAssertTrue(repository.displayNames.isEmpty)
     }
 
-    func testServerFailureShowsGenericMessage() async {
+    func testServerValidationFailureShowsValidationMessage() async {
         let repository = FakeOnboardingRepository()
         repository.updateResult = .failure(AppError(code: "VALIDATION_FAILED", status: 422))
         let viewModel = NameViewModel(repository: repository)
@@ -109,7 +127,32 @@ final class NameViewModelTests: XCTestCase {
         viewModel.state.name = "Ioana"
         await viewModel.submit()
 
-        XCTAssertEqual(viewModel.state.error?.key, .errorGeneric)
+        XCTAssertEqual(viewModel.state.error?.key, .errorValidation)
+    }
+
+    func testServerRejectingTheDisplayNameShowsTheLengthMessage() async {
+        let repository = FakeOnboardingRepository()
+        repository.updateResult = .failure(
+            AppError(code: "VALIDATION_FAILED", status: 422, fieldErrors: ["displayName": ["too long"]])
+        )
+        let viewModel = NameViewModel(repository: repository)
+
+        viewModel.state.name = "Ioana"
+        await viewModel.submit()
+
+        XCTAssertEqual(viewModel.state.error?.key, .nameErrorLength)
+    }
+
+    func testCountsCodePointsLikeTheServer() async {
+        let repository = FakeOnboardingRepository()
+        let viewModel = NameViewModel(repository: repository)
+
+        // 21 flag emoji: 21 characters on screen, 42 code points.
+        viewModel.state.name = String(repeating: "\u{1F1F7}\u{1F1F4}", count: 21)
+        await viewModel.submit()
+
+        XCTAssertEqual(viewModel.state.error?.key, .nameErrorLength)
+        XCTAssertTrue(repository.displayNames.isEmpty)
     }
 }
 
@@ -144,6 +187,8 @@ final class LocationViewModelTests: XCTestCase {
         await viewModel.useMyLocation()
 
         XCTAssertEqual(viewModel.state.error?.key, .locationDenied)
+        // iOS does not ask again: the screen offers to open Settings.
+        XCTAssertTrue(viewModel.state.showsOpenSettings)
         XCTAssertTrue(repository.locations.isEmpty)
         XCTAssertFalse(didMoveOn)
 
@@ -167,7 +212,7 @@ final class LocationViewModelTests: XCTestCase {
         XCTAssertNil(viewModel.state.error)
     }
 
-    func testUnavailableLocationShowsGenericMessage() async {
+    func testUnavailableLocationIsNotADenial() async {
         let viewModel = LocationViewModel(
             repository: FakeOnboardingRepository(),
             locationProvider: FakeLocationProvider(outcome: .unavailable)
@@ -175,7 +220,8 @@ final class LocationViewModelTests: XCTestCase {
 
         await viewModel.useMyLocation()
 
-        XCTAssertEqual(viewModel.state.error?.key, .errorGeneric)
+        XCTAssertEqual(viewModel.state.error?.key, .locationUnavailable)
+        XCTAssertFalse(viewModel.state.showsOpenSettings)
     }
 
     func testSaveFailureShowsMessage() async {
@@ -265,6 +311,22 @@ final class InterestsViewModelTests: XCTestCase {
         XCTAssertEqual(completed.count, 1)
     }
 
+    func testRetryAfterAFailedLoad() async {
+        let repository = FakeOnboardingRepository()
+        repository.categoriesResult = .failure(.network)
+        let viewModel = InterestsViewModel(repository: repository)
+
+        await viewModel.load()
+        XCTAssertTrue(viewModel.state.loadFailed)
+
+        repository.categoriesResult = .success(TestData.categories)
+        await viewModel.retryLoad()
+
+        XCTAssertFalse(viewModel.state.loadFailed)
+        XCTAssertNil(viewModel.state.error)
+        XCTAssertEqual(viewModel.state.categories, TestData.categories)
+    }
+
     func testCompletionFailureShowsMessage() async {
         let repository = FakeOnboardingRepository()
         repository.updateResult = .failure(.network)
@@ -277,13 +339,50 @@ final class InterestsViewModelTests: XCTestCase {
     }
 }
 
+/// The table of docs/06-flux-onboarding.md §7.8.
 final class ErrorMessagesTests: XCTestCase {
-    func testMapsCodesToMessageKeys() {
-        XCTAssertEqual(ErrorMessages.key(for: AppError(code: "OTP_INVALID", status: 422)), .errorOtpInvalid)
-        XCTAssertEqual(ErrorMessages.key(for: AppError(code: "RATE_LIMITED", status: 429)), .errorRateLimited)
+    private func key(_ code: String, _ status: Int? = nil) -> L10nKey {
+        ErrorMessages.key(for: AppError(code: code, status: status))
+    }
+
+    func testOTPInvalid() {
+        XCTAssertEqual(key("OTP_INVALID", 422), .errorOtpInvalid)
+    }
+
+    func testRateLimitedByCodeOrStatus() {
+        XCTAssertEqual(key("RATE_LIMITED", 429), .errorRateLimited)
+        XCTAssertEqual(key("RATE_LIMITED"), .errorRateLimited)
+        XCTAssertEqual(key("SOMETHING", 429), .errorRateLimited)
+    }
+
+    func testValidationByCodeOrStatus() {
+        XCTAssertEqual(key("VALIDATION_FAILED", 422), .errorValidation)
+        XCTAssertEqual(key("VALIDATION_FAILED"), .errorValidation)
+        XCTAssertEqual(key("SOMETHING", 400), .errorValidation)
+        XCTAssertEqual(key("SOMETHING", 422), .errorValidation)
+    }
+
+    func testSessionExpired() {
+        XCTAssertEqual(ErrorMessages.key(for: AppError.unauthorized), .errorSessionExpired)
+        XCTAssertEqual(key("UNAUTHORIZED"), .errorSessionExpired)
+        XCTAssertEqual(key("REFRESH_TOKEN_INVALID", 400), .errorSessionExpired)
+        XCTAssertEqual(key("TOKEN_EXPIRED", 401), .errorSessionExpired)
+    }
+
+    func testServerErrors() {
+        XCTAssertEqual(key("ANYTHING", 500), .errorServer)
+        XCTAssertEqual(key("UNKNOWN", 503), .errorServer)
+    }
+
+    func testTimeoutAndNetwork() {
+        XCTAssertEqual(ErrorMessages.key(for: AppError.timeout), .errorTimeout)
         XCTAssertEqual(ErrorMessages.key(for: AppError.network), .errorNetwork)
-        XCTAssertEqual(ErrorMessages.key(for: AppError.unauthorized), .errorGeneric)
-        XCTAssertEqual(ErrorMessages.key(for: AppError(code: "ANYTHING", status: 500)), .errorGeneric)
+    }
+
+    func testEverythingElseIsGeneric() {
+        XCTAssertEqual(key("ANYTHING", 409), .errorGeneric)
+        XCTAssertEqual(ErrorMessages.key(for: AppError.decoding), .errorGeneric)
+        XCTAssertEqual(ErrorMessages.key(for: AppError.storage), .errorGeneric)
         XCTAssertEqual(ErrorMessages.key(for: CocoaError(.fileNoSuchFile)), .errorGeneric)
     }
 }

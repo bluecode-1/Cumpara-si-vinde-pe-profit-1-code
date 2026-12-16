@@ -63,7 +63,8 @@ private struct PNButtonLabel: View {
 }
 
 /// A primary or secondary button with an optional in-progress state.
-/// While loading, the button is disabled and shows a spinner next to its title.
+/// While loading, the button is disabled and shows a spinner next to its
+/// title; the spinner is announced as "Loading".
 public struct PNButton: View {
     public enum Kind: Sendable {
         case primary
@@ -101,12 +102,23 @@ public struct PNButton: View {
             HStack(spacing: PNSpacing.sm) {
                 if isLoading {
                     ProgressView()
-                        .accessibilityHidden(true)
+                        .accessibilityLabel(L10n.string(.loading))
                 }
                 Text(title)
             }
         }
         .disabled(isLoading)
+    }
+}
+
+/// A centred progress indicator that VoiceOver announces as "Loading".
+public struct PNLoadingIndicator: View {
+    public init() {}
+
+    public var body: some View {
+        ProgressView()
+            .frame(maxWidth: .infinity)
+            .accessibilityLabel(L10n.string(.loading))
     }
 }
 

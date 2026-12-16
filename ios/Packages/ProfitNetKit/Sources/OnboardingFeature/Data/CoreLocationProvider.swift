@@ -5,13 +5,21 @@ import Foundation
 /// `LocationProviding` on top of `CLLocationManager`.
 ///
 /// Asks for the when-in-use permission if it was not decided yet, then
-/// requests a single position. A refused or restricted permission yields
-/// `.denied`; the screen then offers the manual city list.
+/// requests a single position. A refused or restricted permission (or
+/// location services switched off, which iOS reports the same way) yields
+/// `.denied`; no position within `timeout` yields `.unavailable`. The screen
+/// then offers the manual city list.
 @MainActor
 public final class CoreLocationProvider: NSObject, LocationProviding {
+    /// How long to wait for a position before reporting `.unavailable`.
+    public static let timeout: TimeInterval = 15
+
     private let manager: CLLocationManager
     private var authorizationContinuation: CheckedContinuation<CLAuthorizationStatus, Never>?
     private var locationContinuation: CheckedContinuation<LocationOutcome, Never>?
+    /// Identifies the current position request, so that the timeout of an
+    /// earlier request cannot end a later one.
+    private var locationRequestID = 0
 
     public override init() {
         self.manager = CLLocationManager()
@@ -37,9 +45,12 @@ public final class CoreLocationProvider: NSObject, LocationProviding {
 
         switch status {
         case .authorizedWhenInUse, .authorizedAlways:
+            locationRequestID += 1
+            let requestID = locationRequestID
             return await withCheckedContinuation { continuation in
                 locationContinuation = continuation
                 manager.requestLocation()
+                startTimeout(for: requestID)
             }
         case .denied, .restricted, .notDetermined:
             return .denied
@@ -56,6 +67,16 @@ public final class CoreLocationProvider: NSObject, LocationProviding {
         }
         authorizationContinuation = nil
         continuation.resume(returning: status)
+    }
+
+    private func startTimeout(for requestID: Int) {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(CoreLocationProvider.timeout * 1_000_000_000))
+            guard let self, self.locationRequestID == requestID else {
+                return
+            }
+            self.finishLocating(with: .unavailable)
+        }
     }
 
     private func finishLocating(with outcome: LocationOutcome) {

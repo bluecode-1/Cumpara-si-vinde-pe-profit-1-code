@@ -9,6 +9,9 @@ public struct LocationScreenState: Equatable, Sendable {
     /// True while the chosen area is being saved.
     public var isSaving: Bool = false
     public var isCityPickerPresented: Bool = false
+    /// True after the permission was refused: iOS will not ask again, so the
+    /// screen offers a button that opens the app's page in Settings.
+    public var showsOpenSettings: Bool = false
     public var error: ScreenError?
 
     public init() {}
@@ -49,10 +52,13 @@ public final class LocationViewModel {
         case .located(let point):
             await save(point.roundedForHomeArea(), grantedLocationPermission: true)
         case .denied:
-            // Not blocked: the user can pick a city from the list.
+            // Not blocked: the user can pick a city from the list or change
+            // the permission in Settings.
+            state.showsOpenSettings = true
             state.error = ScreenError(.locationDenied)
         case .unavailable:
-            state.error = ScreenError(.errorGeneric)
+            // Permission is fine but no position (services off, timeout).
+            state.error = ScreenError(.locationUnavailable)
         }
     }
 

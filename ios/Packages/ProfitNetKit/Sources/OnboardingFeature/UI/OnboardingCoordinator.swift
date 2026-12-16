@@ -35,18 +35,25 @@ public final class OnboardingCoordinatorModel {
 
     private let repository: OnboardingRepository
     private let onCompleted: (Me) -> Void
+    /// The E.164 number, kept locally only until the code is verified.
     @ObservationIgnored private var phone: String?
     @ObservationIgnored private var displayName: String?
+    /// The last progress save; each save waits for the previous one so the
+    /// saves are applied in order.
+    @ObservationIgnored private var lastSave: Task<Void, Never>?
 
     /// - Parameters:
-    ///   - startStep: Where to start. `.code` starts at the phone step (a
-    ///     code challenge is not resumed) and `.completed` at Welcome.
+    ///   - configuration: Policy version and legal document addresses.
+    ///   - startStep: Where to start. `.phone` and `.code` open the phone
+    ///     step on top of Welcome ("back" returns to Welcome; a code
+    ///     challenge is not resumed) and `.completed` opens Welcome.
     ///   - prefilledPhone: E.164 number entered in an earlier run, if any.
     ///   - onCompleted: Called when the user is done: after the interests
     ///     step, or right after verification for an already onboarded user.
     public init(
         repository: OnboardingRepository,
         locationProvider: LocationProviding,
+        configuration: OnboardingConfiguration,
         startStep: OnboardingStep = .welcome,
         prefilledPhone: String? = nil,
         displayName: String? = nil,
@@ -59,7 +66,7 @@ public final class OnboardingCoordinatorModel {
         self.root = OnboardingCoordinatorModel.route(for: startStep)
 
         self.phoneViewModel = PhoneViewModel(repository: repository, prefilledPhone: prefilledPhone)
-        self.consentsViewModel = ConsentsViewModel(repository: repository)
+        self.consentsViewModel = ConsentsViewModel(repository: repository, configuration: configuration)
         self.nameViewModel = NameViewModel(repository: repository, initialName: displayName)
         self.locationViewModel = LocationViewModel(
             repository: repository,
@@ -67,8 +74,16 @@ public final class OnboardingCoordinatorModel {
         )
         self.interestsViewModel = InterestsViewModel(repository: repository)
 
+        if startStep == .phone || startStep == .code {
+            // docs/06 §7.5: the phone step, with "back" leading to Welcome.
+            path = [.phone]
+        }
+
         phoneViewModel.onCodeRequested = { [weak self] phone, challenge in
             self?.codeRequested(phone: phone, challenge: challenge)
+        }
+        phoneViewModel.reopenExistingCode = { [weak self] phone in
+            self?.reopenCode(for: phone) ?? false
         }
         consentsViewModel.onSaved = { [weak self] in
             self?.advance(to: .name)
@@ -104,7 +119,25 @@ public final class OnboardingCoordinatorModel {
         persist(step: .code)
     }
 
+    /// Going back to Phone and sending the same number while the code
+    /// screen's countdown still runs reopens that screen without a new
+    /// request (docs/06 §7.4). Returns `false` when a code must be requested.
+    private func reopenCode(for phone: String) -> Bool {
+        guard let codeViewModel,
+              codeViewModel.phone == phone,
+              codeViewModel.isCountdownRunning
+        else {
+            return false
+        }
+        if path.last != .code {
+            path.append(.code)
+        }
+        return true
+    }
+
     private func verified(_ me: Me) {
+        // The phone number is no longer needed locally (docs/06 §7.5).
+        phone = nil
         if me.onboardingCompleted {
             finish(with: me)
             return
@@ -127,19 +160,31 @@ public final class OnboardingCoordinatorModel {
 
     private func finish(with me: Me) {
         displayName = me.displayName
-        let progress = OnboardingProgress(step: .completed, phone: me.phone, displayName: me.displayName)
+        phone = nil
+        let progress = OnboardingProgress(step: .completed, phone: nil, displayName: me.displayName)
+        let save = enqueueSave(progress)
         Task {
             // Save first so that a relaunch goes straight to the home screen.
-            await self.repository.saveProgress(progress)
+            await save.value
             self.onCompleted(me)
         }
     }
 
     private func persist(step: OnboardingStep) {
         let progress = OnboardingProgress(step: step, phone: phone, displayName: displayName)
-        Task {
-            await self.repository.saveProgress(progress)
+        _ = enqueueSave(progress)
+    }
+
+    /// Saves `progress` after every earlier save has finished.
+    private func enqueueSave(_ progress: OnboardingProgress) -> Task<Void, Never> {
+        let previous = lastSave
+        let repository = self.repository
+        let save = Task {
+            await previous?.value
+            await repository.saveProgress(progress)
         }
+        lastSave = save
+        return save
     }
 
     // MARK: - Mapping
@@ -149,7 +194,8 @@ public final class OnboardingCoordinatorModel {
         case .welcome, .completed:
             return .welcome
         case .phone, .code:
-            return .phone
+            // The phone step is pushed on top of Welcome (see `init`).
+            return .welcome
         case .consents:
             return .consents
         case .name:

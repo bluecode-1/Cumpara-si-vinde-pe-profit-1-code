@@ -4,6 +4,14 @@
 <dict>
 	<key>APIBaseURL</key>
 	<string>$(API_BASE_URL)</string>
+	<key>APIPins</key>
+	<string>$(API_PINS)</string>
+	<key>LegalPrivacyURL</key>
+	<string>$(LEGAL_PRIVACY_URL)</string>
+	<key>LegalTermsURL</key>
+	<string>$(LEGAL_TERMS_URL)</string>
+	<key>PolicyVersion</key>
+	<string>$(POLICY_VERSION)</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>

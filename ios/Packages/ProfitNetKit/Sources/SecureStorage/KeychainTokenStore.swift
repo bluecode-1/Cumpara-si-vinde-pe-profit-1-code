@@ -4,29 +4,44 @@ import Networking
 import Security
 
 /// A failure reported by the Security framework.
-public struct KeychainError: Error, Equatable, Sendable {
+public struct KeychainError: Error, Equatable, Sendable, CustomNSError {
     public let status: OSStatus
 
     public init(status: OSStatus) {
         self.status = status
     }
+
+    // The `OSStatus` is what diagnostics log (`KeychainError.<status>`).
+    public static var errorDomain: String { "KeychainError" }
+    public var errorCode: Int { Int(status) }
 }
 
-/// Stores the token pair as one generic-password keychain item.
+/// Stores the session (token pair and expiry) as one generic-password
+/// keychain item, so the pair is always written atomically.
 ///
 /// The item is accessible after the first unlock and never leaves this
 /// device (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`), so it is not
 /// included in backups or iCloud Keychain.
+///
+/// `load()` distinguishes three outcomes: a stored session, no item (`nil`)
+/// and a keychain failure (throws `KeychainError`). Callers must not treat a
+/// failure as "signed out".
 public final class KeychainTokenStore: TokenStore, @unchecked Sendable {
     private let service: String
     private let account: String
+    private let logger: AppLogger
 
-    public init(service: String = "ro.profitnet.app.session", account: String = "tokens") {
+    public init(
+        service: String = "ro.profitnet.app.session",
+        account: String = "tokens",
+        logger: AppLogger = .disabled
+    ) {
         self.service = service
         self.account = account
+        self.logger = logger
     }
 
-    public func load() throws -> TokenPair? {
+    public func load() throws -> StoredSession? {
         var query = baseQuery()
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -43,12 +58,17 @@ public final class KeychainTokenStore: TokenStore, @unchecked Sendable {
             return nil
         }
         // An item that cannot be decoded (for example after a format change)
-        // is treated as "no session".
-        return try? JSONDecoder().decode(TokenPair.self, from: data)
+        // is treated as "no session"; the next sign-in overwrites it.
+        do {
+            return try JSONDecoder().decode(StoredSession.self, from: data)
+        } catch {
+            logger.error(.storage, "stored_session_undecodable", error: error)
+            return nil
+        }
     }
 
-    public func save(_ tokens: TokenPair) throws {
-        let data = try JSONEncoder().encode(tokens)
+    public func save(_ session: StoredSession) throws {
+        let data = try JSONEncoder().encode(session)
 
         let attributesToUpdate: [String: Any] = [
             kSecValueData as String: data,

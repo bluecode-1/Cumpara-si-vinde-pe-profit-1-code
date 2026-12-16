@@ -18,6 +18,7 @@ public actor OnboardingProgressStore: ModelActor {
         self.modelContainer = modelContainer
     }
 
+    /// The saved progress, with `updatedAt` set to the time of the last save.
     public func load() throws -> OnboardingProgress? {
         guard let record = try fetchRecords().first else {
             return nil
@@ -26,9 +27,16 @@ public actor OnboardingProgressStore: ModelActor {
         guard let step = OnboardingStep(rawValue: record.stepRawValue) else {
             return nil
         }
-        return OnboardingProgress(step: step, phone: record.phone, displayName: record.displayName)
+        return OnboardingProgress(
+            step: step,
+            phone: record.phone,
+            displayName: record.displayName,
+            updatedAt: record.updatedAt
+        )
     }
 
+    /// Saves `progress`. `progress.updatedAt` is ignored: the row is stamped
+    /// with the current time.
     public func save(_ progress: OnboardingProgress) throws {
         let records = try fetchRecords()
         if let record = records.first {

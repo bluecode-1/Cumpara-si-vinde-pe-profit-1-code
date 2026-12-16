@@ -129,6 +129,66 @@ final class PhoneViewModelTests: XCTestCase {
         XCTAssertNotEqual(first, second)
     }
 
+    func testRateLimitDisablesSendUntilTheCountdownExpires() async {
+        let repository = FakeOnboardingRepository()
+        repository.requestCodeResult = .failure(
+            AppError(code: AppError.Code.rateLimited, status: 429, retryAfterSeconds: 20)
+        )
+        let clock = TestClock()
+        let viewModel = PhoneViewModel(repository: repository, now: { clock.now })
+        viewModel.state.input = "0712345678"
+
+        await viewModel.submit()
+        XCTAssertEqual(viewModel.state.error?.key, .errorRateLimited)
+        XCTAssertEqual(viewModel.state.secondsUntilRetry, 20)
+        XCTAssertFalse(viewModel.state.canSubmit)
+
+        // Still blocked: no second request.
+        clock.advance(by: 10)
+        await viewModel.submit()
+        XCTAssertEqual(repository.requestedPhones.count, 1)
+        XCTAssertEqual(viewModel.state.secondsUntilRetry, 10)
+
+        // The countdown is computed from the clock, not from ticks.
+        clock.advance(by: 10)
+        viewModel.tick()
+        XCTAssertEqual(viewModel.state.secondsUntilRetry, 0)
+        XCTAssertTrue(viewModel.state.canSubmit)
+        repository.requestCodeResult = .success(OTPChallenge(challengeId: "challenge-2", retryAfterSeconds: 30))
+        await viewModel.submit()
+        XCTAssertEqual(repository.requestedPhones.count, 2)
+    }
+
+    func testRateLimitWithoutAWaitUsesTheSixtySecondDefault() async {
+        let repository = FakeOnboardingRepository()
+        repository.requestCodeResult = .failure(AppError(code: "SOMETHING", status: 429))
+        let viewModel = PhoneViewModel(repository: repository, now: { TestClock().now })
+        viewModel.state.input = "0712345678"
+
+        await viewModel.submit()
+
+        XCTAssertEqual(viewModel.state.secondsUntilRetry, 60)
+    }
+
+    func testReopenedCodeScreenSendsNoRequest() async {
+        let repository = FakeOnboardingRepository()
+        let viewModel = PhoneViewModel(repository: repository)
+        var asked: [String] = []
+        viewModel.reopenExistingCode = { phone in
+            asked.append(phone)
+            return true
+        }
+        var didRequest = false
+        viewModel.onCodeRequested = { _, _ in didRequest = true }
+
+        viewModel.state.input = "0712 345 678"
+        await viewModel.submit()
+
+        XCTAssertEqual(asked, ["+40712345678"])
+        XCTAssertTrue(repository.requestedPhones.isEmpty)
+        XCTAssertFalse(didRequest)
+    }
+
     func testPrefilledPhoneShowsNationalPart() {
         let viewModel = PhoneViewModel(repository: FakeOnboardingRepository(), prefilledPhone: "+40712345678")
         XCTAssertEqual(viewModel.state.input, "712345678")

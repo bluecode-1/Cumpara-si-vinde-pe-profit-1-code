@@ -11,8 +11,12 @@ struct ConsentsView: View {
             VStack(alignment: .leading, spacing: PNSpacing.xs) {
                 PNCheckboxRow(L10n.string(.consentTerms), isOn: $viewModel.state.terms)
                     .accessibilityIdentifier(OnboardingID.consentTerms)
+                documentLink(L10n.string(.consentTermsLink), destination: viewModel.termsURL)
+                    .accessibilityIdentifier(OnboardingID.consentTermsLink)
                 PNCheckboxRow(L10n.string(.consentPrivacy), isOn: $viewModel.state.privacy)
                     .accessibilityIdentifier(OnboardingID.consentPrivacy)
+                documentLink(L10n.string(.consentPrivacyLink), destination: viewModel.privacyURL)
+                    .accessibilityIdentifier(OnboardingID.consentPrivacyLink)
 
                 Text(L10n.string(.consentsRequiredHint))
                     .pnTextStyle(.bodyMedium)
@@ -42,5 +46,18 @@ struct ConsentsView: View {
             .accessibilityIdentifier(OnboardingID.consentsContinue)
         }
         .announcesError(viewModel.state.error)
+    }
+
+    /// A link that opens a legal document in the browser.
+    private func documentLink(_ title: String, destination: URL) -> some View {
+        Link(destination: destination) {
+            Text(title)
+                .underline()
+                .pnTextStyle(.bodyMedium)
+                .foregroundStyle(PNColors.primary)
+                .frame(maxWidth: .infinity, minHeight: PNMetrics.minTouchTarget, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .accessibilityAddTraits(.isLink)
     }
 }

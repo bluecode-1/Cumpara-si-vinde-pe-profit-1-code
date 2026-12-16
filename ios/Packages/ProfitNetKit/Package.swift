@@ -50,7 +50,11 @@ let package = Package(
             dependencies: ["Core", "Networking", "Persistence", "DesignSystem"]
         ),
 
-        .testTarget(name: "CoreTests", dependencies: ["Core"]),
+        .testTarget(
+            name: "CoreTests",
+            dependencies: ["Core"],
+            resources: [.copy("TestVectors")]
+        ),
         .testTarget(
             name: "NetworkingTests",
             dependencies: ["Core", "Networking"],

@@ -29,20 +29,33 @@ public final class ConsentsViewModel {
 
     @ObservationIgnored public var onSaved: () -> Void = {}
 
-    private let repository: OnboardingRepository
+    /// The Terms and conditions document, opened in the browser.
+    public let termsURL: URL
+    /// The Privacy policy document, opened in the browser.
+    public let privacyURL: URL
 
-    public init(repository: OnboardingRepository) {
+    private let repository: OnboardingRepository
+    private let policyVersion: String
+
+    public init(repository: OnboardingRepository, configuration: OnboardingConfiguration) {
         self.repository = repository
+        self.policyVersion = configuration.policyVersion
+        self.termsURL = configuration.termsURL
+        self.privacyURL = configuration.privacyURL
     }
 
     /// The consents as sent to `PUT /me/consents`.
     public var consentInputs: [ConsentInput] {
         [
-            ConsentInput(purpose: .terms, granted: state.terms),
-            ConsentInput(purpose: .privacy, granted: state.privacy),
-            ConsentInput(purpose: .marketing, granted: state.marketing),
-            ConsentInput(purpose: .analytics, granted: state.analytics),
-            ConsentInput(purpose: .aiPhotoProcessing, granted: state.aiPhotoProcessing),
+            ConsentInput(purpose: .terms, granted: state.terms, policyVersion: policyVersion),
+            ConsentInput(purpose: .privacy, granted: state.privacy, policyVersion: policyVersion),
+            ConsentInput(purpose: .marketing, granted: state.marketing, policyVersion: policyVersion),
+            ConsentInput(purpose: .analytics, granted: state.analytics, policyVersion: policyVersion),
+            ConsentInput(
+                purpose: .aiPhotoProcessing,
+                granted: state.aiPhotoProcessing,
+                policyVersion: policyVersion
+            ),
         ]
     }
 

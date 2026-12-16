@@ -45,7 +45,13 @@ public final class NameViewModel {
             state.isSubmitting = false
         } catch {
             state.isSubmitting = false
-            state.error = ScreenError(ErrorMessages.key(for: error))
+            let appError = AppError.wrapping(error)
+            if appError.fieldErrors["displayName"] != nil {
+                // The server rejected the name itself (docs/06 §7.8).
+                state.error = ScreenError(.nameErrorLength)
+            } else {
+                state.error = ScreenError(ErrorMessages.key(for: appError))
+            }
         }
     }
 }

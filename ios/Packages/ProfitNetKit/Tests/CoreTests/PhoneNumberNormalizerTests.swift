@@ -59,6 +59,17 @@ final class PhoneNumberNormalizerTests: XCTestCase {
         XCTAssertNil(PhoneNumberNormalizer.normalize("07١٢٣٤٥٦٧٨"))
     }
 
+    func testRemovesEveryUnicodeWhitespace() {
+        XCTAssertEqual(PhoneNumberNormalizer.normalize("0712\u{202F}345\u{2009}678"), "+40712345678")
+        XCTAssertEqual(PhoneNumberNormalizer.normalize("0712\u{00A0}345\u{3000}678"), "+40712345678")
+    }
+
+    func testRejectsKeycapsAndCombiningMarks() {
+        XCTAssertNil(PhoneNumberNormalizer.normalize("0\u{FE0F}\u{20E3}712345678"))
+        XCTAssertNil(PhoneNumberNormalizer.normalize("071234567\u{0301}8"))
+        XCTAssertNil(PhoneNumberNormalizer.normalize("07123456\u{FF17}\u{FF18}"))
+    }
+
     func testIsValidMatchesNormalize() {
         XCTAssertTrue(PhoneNumberNormalizer.isValid("0712 345 678"))
         XCTAssertFalse(PhoneNumberNormalizer.isValid("12345"))

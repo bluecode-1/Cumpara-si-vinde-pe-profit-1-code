@@ -33,9 +33,26 @@ struct PhoneView: View {
             PNButton(L10n.string(.phoneCta), isLoading: viewModel.state.isSubmitting) {
                 Task { await viewModel.submit() }
             }
+            // After a 429 the button stays disabled until the wait is over.
+            .disabled(viewModel.state.secondsUntilRetry > 0)
             .accessibilityIdentifier(OnboardingID.phoneSubmit)
+
+            if viewModel.state.secondsUntilRetry > 0 {
+                Text(L10n.format(.codeResendIn, viewModel.state.secondsUntilRetry))
+                    .pnTextStyle(.bodyMedium)
+                    .foregroundStyle(PNColors.onSurfaceVariant)
+                    .frame(maxWidth: .infinity)
+            }
         }
         .announcesError(viewModel.state.error)
+        .task {
+            // Drives the 429 countdown from the clock while the screen is visible.
+            viewModel.tick()
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                viewModel.tick()
+            }
+        }
         .onAppear {
             isFieldFocused = true
         }

@@ -30,6 +30,8 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case consentMarketing = "consent_marketing"
     case consentAnalytics = "consent_analytics"
     case consentAi = "consent_ai"
+    case consentTermsLink = "consent_terms_link"
+    case consentPrivacyLink = "consent_privacy_link"
     case consentsRequiredHint = "consents_required_hint"
     case consentsOptionalHeader = "consents_optional_header"
 
@@ -43,6 +45,7 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case locationUseMine = "location_use_mine"
     case locationPickCity = "location_pick_city"
     case locationDenied = "location_denied"
+    case locationUnavailable = "location_unavailable"
 
     case interestsTitle = "interests_title"
     case interestsSubtitle = "interests_subtitle"
@@ -51,6 +54,11 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case actionContinue = "action_continue"
     case actionFinish = "action_finish"
     case actionLogout = "action_logout"
+    case actionRetry = "action_retry"
+    case actionOpenSettings = "action_open_settings"
+
+    /// Accessibility label of progress indicators.
+    case loading = "loading"
 
     /// One `%@` argument: the display name.
     case homeGreeting = "home_greeting"
@@ -60,6 +68,10 @@ public enum L10nKey: String, CaseIterable, Sendable {
     case errorRateLimited = "error_rate_limited"
     case errorNetwork = "error_network"
     case errorGeneric = "error_generic"
+    case errorServer = "error_server"
+    case errorTimeout = "error_timeout"
+    case errorSessionExpired = "error_session_expired"
+    case errorValidation = "error_validation"
 }
 
 /// Looks up localized strings in the app bundle's `Localizable` table.

@@ -129,6 +129,45 @@ final class CodeViewModelTests: XCTestCase {
         XCTAssertEqual(repository.verifications.map(\.code), ["000000", "123456"])
     }
 
+    // MARK: - Retry with "Continue" (docs/06 §7.4, X-4)
+
+    func testContinueIsAvailableOnlyWithSixDigitsAndNoRequestRunning() {
+        let viewModel = makeViewModel(repository: FakeOnboardingRepository())
+        viewModel.state.code = "12345"
+        XCTAssertFalse(viewModel.state.canSubmit)
+        viewModel.state.code = "123456"
+        XCTAssertTrue(viewModel.state.canSubmit)
+        viewModel.state.isSubmitting = true
+        XCTAssertFalse(viewModel.state.canSubmit)
+    }
+
+    func testContinueRetriesAfterARateLimitWithoutRetyping() async {
+        let repository = FakeOnboardingRepository()
+        repository.verifyCodeResult = .failure(AppError(code: AppError.Code.rateLimited, status: 429))
+        let viewModel = makeViewModel(repository: repository)
+        var didMoveOn = false
+        viewModel.onVerified = { _ in didMoveOn = true }
+
+        viewModel.state.code = "123456"
+        await viewModel.codeChanged()
+        XCTAssertEqual(viewModel.state.code, "123456")
+        XCTAssertTrue(viewModel.state.canSubmit)
+
+        repository.verifyCodeResult = .success(TestData.newUser)
+        await viewModel.submit()
+
+        XCTAssertTrue(didMoveOn)
+        XCTAssertEqual(repository.verifications.map(\.code), ["123456", "123456"])
+    }
+
+    func testCountdownRunningReflectsTheClock() {
+        let clock = TestClock()
+        let viewModel = makeViewModel(repository: FakeOnboardingRepository(), clock: clock)
+        XCTAssertTrue(viewModel.isCountdownRunning)
+        clock.advance(by: 30)
+        XCTAssertFalse(viewModel.isCountdownRunning)
+    }
+
     // MARK: - Resend countdown
 
     func testResendIsBlockedUntilTheCountdownExpires() async {
@@ -173,9 +212,11 @@ final class CodeViewModelTests: XCTestCase {
         XCTAssertEqual(repository.verifications.last?.challengeId, "challenge-2")
     }
 
-    func testRateLimitedOnVerifyShowsMessageAndKeepsResendBlocked() async {
+    func testRateLimitedOnVerifyStartsTheCountdownWithTheServerWait() async {
         let repository = FakeOnboardingRepository()
-        repository.verifyCodeResult = .failure(AppError(code: AppError.Code.rateLimited, status: 429))
+        repository.verifyCodeResult = .failure(
+            AppError(code: AppError.Code.rateLimited, status: 429, retryAfterSeconds: 90)
+        )
         let clock = TestClock()
         let viewModel = makeViewModel(repository: repository, clock: clock)
         clock.advance(by: 12)
@@ -184,11 +225,24 @@ final class CodeViewModelTests: XCTestCase {
         await viewModel.codeChanged()
 
         XCTAssertEqual(viewModel.state.error?.key, .errorRateLimited)
-        // The running countdown continues; resend stays blocked.
-        XCTAssertEqual(viewModel.state.secondsUntilResend, 18)
+        // docs/06 §7.3: a 429 starts the countdown with the server's value.
+        XCTAssertEqual(viewModel.state.secondsUntilResend, 90)
         XCTAssertFalse(viewModel.state.canResend)
         await viewModel.resend()
         XCTAssertTrue(repository.requestedPhones.isEmpty)
+    }
+
+    func testRateLimitedWithoutAWaitUsesTheSixtySecondDefault() async {
+        let repository = FakeOnboardingRepository()
+        repository.verifyCodeResult = .failure(AppError(code: "SOMETHING", status: 429))
+        let clock = TestClock()
+        let viewModel = makeViewModel(repository: repository, clock: clock)
+
+        viewModel.state.code = "123456"
+        await viewModel.codeChanged()
+
+        XCTAssertEqual(viewModel.state.error?.key, .errorRateLimited)
+        XCTAssertEqual(viewModel.state.secondsUntilResend, 60)
     }
 
     func testRateLimitedOnResendShowsMessageAndBlocksResendAgain() async {
@@ -203,7 +257,8 @@ final class CodeViewModelTests: XCTestCase {
         await viewModel.resend()
 
         XCTAssertEqual(viewModel.state.error?.key, .errorRateLimited)
-        XCTAssertEqual(viewModel.state.secondsUntilResend, 30)
+        // No wait in the error: the shared 60 s default.
+        XCTAssertEqual(viewModel.state.secondsUntilResend, 60)
         XCTAssertFalse(viewModel.state.canResend)
 
         // Blocked until the new countdown expires.

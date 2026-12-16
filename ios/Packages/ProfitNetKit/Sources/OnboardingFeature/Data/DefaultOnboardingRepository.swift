@@ -3,17 +3,26 @@ import Foundation
 import Networking
 import Persistence
 
-/// `OnboardingRepository` backed by the API client, the secure token store
-/// and the SwiftData progress store.
+/// `OnboardingRepository` backed by the API client, its session owner
+/// (`SessionManager`) and the SwiftData progress store.
 public final class DefaultOnboardingRepository: OnboardingRepository {
     private let client: APIClient
-    private let tokenStore: TokenStore
     private let progressStore: OnboardingProgressStore
+    private let policyVersion: String
+    private let logger: AppLogger
 
-    public init(client: APIClient, tokenStore: TokenStore, progressStore: OnboardingProgressStore) {
+    /// - Parameter policyVersion: Sent with the `LOCATION` consent; comes from
+    ///   the build configuration.
+    public init(
+        client: APIClient,
+        progressStore: OnboardingProgressStore,
+        policyVersion: String,
+        logger: AppLogger = .disabled
+    ) {
         self.client = client
-        self.tokenStore = tokenStore
         self.progressStore = progressStore
+        self.policyVersion = policyVersion
+        self.logger = logger
     }
 
     public func requestCode(phone: String) async throws -> OTPChallenge {
@@ -28,7 +37,9 @@ public final class DefaultOnboardingRepository: OnboardingRepository {
                 APIEndpoints.verifyOTP(challengeId: challengeId, code: code),
                 as: AuthSession.self
             )
-            try self.tokenStore.save(session.tokens)
+            // The session owner stores the tokens; it also makes sure a
+            // refresh of an earlier session cannot overwrite them.
+            try await self.client.sessionManager.establish(session.tokens)
             return session.user
         }
     }
@@ -58,7 +69,11 @@ public final class DefaultOnboardingRepository: OnboardingRepository {
                 as: Me.self
             )
             if grantedLocationPermission {
-                let consent = ConsentInput(purpose: .location, granted: true)
+                let consent = ConsentInput(
+                    purpose: .location,
+                    granted: true,
+                    policyVersion: self.policyVersion
+                )
                 try await self.client.sendExpectingNoContent(APIEndpoints.setConsents([consent]))
             }
             return me
@@ -92,6 +107,7 @@ public final class DefaultOnboardingRepository: OnboardingRepository {
         do {
             return try await progressStore.load()
         } catch {
+            logger.error(.persistence, "progress_load_failed", error: error)
             return nil
         }
     }
@@ -101,7 +117,20 @@ public final class DefaultOnboardingRepository: OnboardingRepository {
             try await progressStore.save(progress)
         } catch {
             // Losing the saved step only means the flow restarts later.
+            logger.error(.persistence, "progress_save_failed", error: error)
         }
+    }
+
+    public func clearProgress() async {
+        do {
+            try await progressStore.clear()
+        } catch {
+            logger.error(.persistence, "progress_clear_failed", error: error)
+        }
+    }
+
+    public func hasSession() async -> Bool {
+        await client.sessionManager.hasSession()
     }
 
     /// Runs `operation` and converts any non-`AppError` failure (keychain,

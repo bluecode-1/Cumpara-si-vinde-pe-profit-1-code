@@ -124,6 +124,22 @@ final class FakeAPIServerTests: XCTestCase {
         XCTAssertEqual(try object(verify)["isNewUser"] as? Bool, false)
     }
 
+    func testPatchMeRejectsNamesLongerThan40CodePoints() throws {
+        let server = FakeAPIServer()
+        // 21 flags: 21 characters, 42 code points.
+        let tooLong = String(repeating: "\u{1F1F7}\u{1F1F4}", count: 21)
+        let response = server.handle(
+            method: "PATCH",
+            path: "/me",
+            authorization: bearer,
+            body: try body(["displayName": tooLong])
+        )
+        XCTAssertEqual(response.status, 422)
+        let problem = try object(response)
+        XCTAssertEqual(problem["code"] as? String, "VALIDATION_FAILED")
+        XCTAssertNotNil((problem["errors"] as? [String: Any])?["displayName"])
+    }
+
     func testPutConsentsKeepsChangesInMemory() throws {
         let server = FakeAPIServer()
         let put = server.handle(
@@ -197,6 +213,35 @@ final class DemoAPITests: XCTestCase {
 
     /// End to end through `URLSession`, including the request body that
     /// `URLSession` hands over as a stream.
+    /// The headers the app now sends (`Idempotency-Key`, `Accept-Language`)
+    /// do not disturb the demo API, and `GET /me` answers for the start-up
+    /// reconciliation.
+    func testRequestsWithTheNewHeadersAndGetMeWork() async throws {
+        DemoAPI.reset()
+        let configuration = URLSessionConfiguration.ephemeral
+        DemoAPI.install(in: configuration)
+        let session = URLSession(configuration: configuration)
+
+        let otpURL = try XCTUnwrap(URL(string: "https://api.profitnet.example/v1/auth/otp/request"))
+        var otpRequest = URLRequest(url: otpURL)
+        otpRequest.httpMethod = "POST"
+        otpRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        otpRequest.setValue(UUID().uuidString, forHTTPHeaderField: "Idempotency-Key")
+        otpRequest.setValue("ro", forHTTPHeaderField: "Accept-Language")
+        otpRequest.httpBody = try JSONSerialization.data(withJSONObject: ["phone": "+40712345678"])
+        let (_, otpResponse) = try await session.data(for: otpRequest)
+        XCTAssertEqual((otpResponse as? HTTPURLResponse)?.statusCode, 202)
+
+        let meURL = try XCTUnwrap(URL(string: "https://api.profitnet.example/v1/me"))
+        var meRequest = URLRequest(url: meURL)
+        meRequest.setValue("Bearer fixture.access.token", forHTTPHeaderField: "Authorization")
+        meRequest.setValue("en", forHTTPHeaderField: "Accept-Language")
+        let (meData, meResponse) = try await session.data(for: meRequest)
+        XCTAssertEqual((meResponse as? HTTPURLResponse)?.statusCode, 200)
+        let me = try XCTUnwrap(try JSONSerialization.jsonObject(with: meData) as? [String: Any])
+        XCTAssertNotNil(me["onboardingCompleted"] as? Bool)
+    }
+
     func testInstalledProtocolAnswersRequests() async throws {
         DemoAPI.reset()
         let configuration = URLSessionConfiguration.ephemeral

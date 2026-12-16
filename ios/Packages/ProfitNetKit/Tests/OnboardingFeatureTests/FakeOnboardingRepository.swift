@@ -13,6 +13,13 @@ final class FakeOnboardingRepository: OnboardingRepository, @unchecked Sendable 
     private var _saveConsentsError: AppError?
     private var _updateResult: Result<Me, AppError> = .success(TestData.newUser)
     private var _categoriesResult: Result<[CatalogCategory], AppError> = .success(TestData.categories)
+    private var _currentUserResult: Result<Me, AppError> = .success(TestData.newUser)
+    /// Seconds `currentUser()` waits before answering (start-up timeout tests).
+    private var _currentUserDelay: TimeInterval = 0
+    private var _hasSession = false
+    private var _currentUserEndsSession = false
+    /// What `loadProgress()` returns; set by `saveProgress`, cleared by `clearProgress`.
+    private var _storedProgress: OnboardingProgress?
 
     // Recorded calls.
     private var _requestedPhones: [String] = []
@@ -22,6 +29,8 @@ final class FakeOnboardingRepository: OnboardingRepository, @unchecked Sendable 
     private var _locations: [LocationUpdate] = []
     private var _completions: [[String]] = []
     private var _savedProgress: [OnboardingProgress] = []
+    private var _clearProgressCount = 0
+    private var _currentUserCount = 0
 
     struct Verification: Equatable {
         let challengeId: String
@@ -64,6 +73,34 @@ final class FakeOnboardingRepository: OnboardingRepository, @unchecked Sendable 
         set { locked { _categoriesResult = newValue } }
     }
 
+    var currentUserResult: Result<Me, AppError> {
+        get { locked { _currentUserResult } }
+        set { locked { _currentUserResult = newValue } }
+    }
+
+    var currentUserDelay: TimeInterval {
+        get { locked { _currentUserDelay } }
+        set { locked { _currentUserDelay = newValue } }
+    }
+
+    var sessionExists: Bool {
+        get { locked { _hasSession } }
+        set { locked { _hasSession = newValue } }
+    }
+
+    var storedProgress: OnboardingProgress? {
+        get { locked { _storedProgress } }
+        set { locked { _storedProgress = newValue } }
+    }
+
+    /// When true, `currentUser()` ends the session (a rejected refresh).
+    var currentUserEndsSession: Bool {
+        get { locked { _currentUserEndsSession } }
+        set { locked { _currentUserEndsSession = newValue } }
+    }
+
+    var clearProgressCount: Int { locked { _clearProgressCount } }
+    var currentUserCount: Int { locked { _currentUserCount } }
     var requestedPhones: [String] { locked { _requestedPhones } }
     var verifications: [Verification] { locked { _verifications } }
     var savedConsents: [[ConsentInput]] { locked { _savedConsents } }
@@ -131,15 +168,44 @@ final class FakeOnboardingRepository: OnboardingRepository, @unchecked Sendable 
     }
 
     func currentUser() async throws -> Me {
-        try updateResult.get()
+        let (result, delay): (Result<Me, AppError>, TimeInterval) = locked {
+            _currentUserCount += 1
+            if _currentUserEndsSession {
+                _hasSession = false
+            }
+            return (_currentUserResult, _currentUserDelay)
+        }
+        if delay > 0 {
+            // Ignores cancellation, like a request whose refresh is in flight.
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                DispatchQueue.global().asyncAfter(deadline: .now() + delay) {
+                    continuation.resume()
+                }
+            }
+        }
+        return try result.get()
     }
 
     func loadProgress() async -> OnboardingProgress? {
-        savedProgress.last
+        storedProgress
     }
 
     func saveProgress(_ progress: OnboardingProgress) async {
-        locked { _savedProgress.append(progress) }
+        locked {
+            _savedProgress.append(progress)
+            _storedProgress = progress
+        }
+    }
+
+    func clearProgress() async {
+        locked {
+            _clearProgressCount += 1
+            _storedProgress = nil
+        }
+    }
+
+    func hasSession() async -> Bool {
+        sessionExists
     }
 }
 
@@ -160,6 +226,12 @@ final class FakeLocationProvider: LocationProviding {
 }
 
 enum TestData {
+    static let configuration = OnboardingConfiguration(
+        policyVersion: "2026-11",
+        termsURL: URL(string: "https://profitnet.example/legal/terms")!,
+        privacyURL: URL(string: "https://profitnet.example/legal/privacy")!
+    )
+
     static let limits = TransactionLimits(
         maxTransaction: Money(amountMinor: 150_000, currency: .ron),
         monthlyVolume: Money(amountMinor: 500_000, currency: .ron)

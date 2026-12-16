@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Copies the shared, cross-platform reference files into the Swift package:
-#   api/fixtures/*.json -> FakeAPI resources and NetworkingTests resources
+#   api/fixtures/*.json     -> FakeAPI resources and NetworkingTests resources
+#   api/test-vectors/*.json -> CoreTests resources (shared validation vectors)
 #   design/tokens.json  -> DesignSystemTests resources (token parity test)
 #   design/fonts/*      -> DesignSystem resources (Manrope + OFL licence)
 #
@@ -16,6 +17,7 @@ PKG_DIR="$IOS_DIR/Packages/ProfitNetKit"
 FIXTURES_SRC="$REPO_DIR/api/fixtures"
 FONTS_SRC="$REPO_DIR/design/fonts"
 TOKENS_SRC="$REPO_DIR/design/tokens.json"
+VECTORS_SRC="$REPO_DIR/api/test-vectors"
 
 FIXTURE_DESTS=(
   "$PKG_DIR/Sources/FakeAPI/Fixtures"
@@ -23,6 +25,7 @@ FIXTURE_DESTS=(
 )
 FONTS_DEST="$PKG_DIR/Sources/DesignSystem/Resources/Fonts"
 TOKENS_DEST="$PKG_DIR/Tests/DesignSystemTests/Tokens"
+VECTORS_DEST="$PKG_DIR/Tests/CoreTests/TestVectors"
 
 MODE="${1:-sync}"
 
@@ -33,6 +36,7 @@ if [ "$MODE" = "--check" ]; then
   done
   diff -rq "$FONTS_SRC" "$FONTS_DEST" || status=1
   diff -q "$TOKENS_SRC" "$TOKENS_DEST/tokens.json" || status=1
+  diff -rq "$VECTORS_SRC" "$VECTORS_DEST" || status=1
   if [ "$status" -ne 0 ]; then
     echo "Shared files are out of date. Run ios/Scripts/sync-fixtures.sh" >&2
   fi
@@ -52,4 +56,8 @@ cp "$FONTS_SRC"/* "$FONTS_DEST"/
 mkdir -p "$TOKENS_DEST"
 cp "$TOKENS_SRC" "$TOKENS_DEST/tokens.json"
 
-echo "Synced fixtures, fonts and tokens into $PKG_DIR"
+mkdir -p "$VECTORS_DEST"
+rm -f "$VECTORS_DEST"/*.json
+cp "$VECTORS_SRC"/*.json "$VECTORS_DEST"/
+
+echo "Synced fixtures, test vectors, fonts and tokens into $PKG_DIR"

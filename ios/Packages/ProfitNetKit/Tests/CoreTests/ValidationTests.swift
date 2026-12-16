@@ -31,6 +31,21 @@ final class DisplayNameValidatorTests: XCTestCase {
     func testKeepsInnerSpaces() {
         XCTAssertEqual(DisplayNameValidator.validated("Ana Maria"), "Ana Maria")
     }
+
+    func testCountsCodePointsNotGraphemes() {
+        // One grapheme, five code points (family emoji with joiners).
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"
+        XCTAssertTrue(DisplayNameValidator.isValid(family))
+        XCTAssertEqual(DisplayNameValidator.length(of: family), 5)
+        // 21 flags are 21 graphemes but 42 code points: too long.
+        let flags = String(repeating: "\u{1F1F7}\u{1F1F4}", count: 21)
+        XCTAssertFalse(DisplayNameValidator.isValid(flags))
+    }
+
+    func testTrimsUnicodeWhitespaceIncludingNoBreakSpace() {
+        XCTAssertEqual(DisplayNameValidator.validated("\u{00A0}Ana\u{202F}"), "Ana")
+        XCTAssertNil(DisplayNameValidator.validated("\u{00A0}\u{00A0}"))
+    }
 }
 
 final class OTPCodeValidatorTests: XCTestCase {
@@ -40,6 +55,12 @@ final class OTPCodeValidatorTests: XCTestCase {
         XCTAssertFalse(OTPCodeValidator.isValid("1234567"))
         XCTAssertFalse(OTPCodeValidator.isValid("12345a"))
         XCTAssertFalse(OTPCodeValidator.isValid(""))
+    }
+
+    func testRejectsNonASCIIDigitsAndKeycaps() {
+        XCTAssertFalse(OTPCodeValidator.isValid("12345\u{0661}"))
+        XCTAssertFalse(OTPCodeValidator.isValid("1\u{FE0F}\u{20E3}2345"))
+        XCTAssertEqual(OTPCodeValidator.sanitized("1\u{FE0F}\u{20E3}23456"), "123456")
     }
 
     func testSanitizedKeepsDigitsAndTruncates() {

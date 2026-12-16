@@ -175,8 +175,8 @@ final class RequestEncodingTests: XCTestCase {
 
     func testConsentsBody() throws {
         let endpoint = try APIEndpoints.setConsents([
-            ConsentInput(purpose: .terms, granted: true),
-            ConsentInput(purpose: .aiPhotoProcessing, granted: false),
+            ConsentInput(purpose: .terms, granted: true, policyVersion: "2026-11"),
+            ConsentInput(purpose: .aiPhotoProcessing, granted: false, policyVersion: "2026-11"),
         ])
         XCTAssertEqual(endpoint.method, .put)
         XCTAssertEqual(endpoint.path, "/me/consents")

@@ -53,4 +53,19 @@ final class AppErrorTests: XCTestCase {
         struct SomeError: Error {}
         XCTAssertEqual(AppError.wrapping(SomeError()), .unknown)
     }
+
+    func testRateLimitedByCodeOrStatus() {
+        XCTAssertTrue(AppError(code: AppError.Code.rateLimited).isRateLimited)
+        XCTAssertTrue(AppError(code: "ANYTHING", status: 429).isRateLimited)
+        XCTAssertFalse(AppError(code: AppError.Code.otpInvalid, status: 422).isRateLimited)
+    }
+
+    func testEffectiveRetryAfterDefaultsToSixtySeconds() {
+        XCTAssertEqual(AppError.defaultRetryAfterSeconds, 60)
+        XCTAssertEqual(AppError(code: AppError.Code.rateLimited, status: 429).effectiveRetryAfterSeconds, 60)
+        XCTAssertEqual(
+            AppError(code: AppError.Code.rateLimited, status: 429, retryAfterSeconds: 12).effectiveRetryAfterSeconds,
+            12
+        )
+    }
 }

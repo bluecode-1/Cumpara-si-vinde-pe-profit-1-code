@@ -1,11 +1,13 @@
 import Core
 import DesignSystem
 import SwiftUI
+import UIKit
 
 /// Step 6: the home area, from the device location or from the city list.
 @MainActor
 struct LocationView: View {
     @Bindable var viewModel: LocationViewModel
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         OnboardingScaffold(
@@ -13,11 +15,15 @@ struct LocationView: View {
             subtitle: L10n.string(.locationSubtitle)
         ) {
             if viewModel.state.isSaving {
-                ProgressView()
-                    .frame(maxWidth: .infinity)
-                    .accessibilityHidden(true)
+                PNLoadingIndicator()
             }
             ErrorMessageView(error: viewModel.state.error)
+            if viewModel.state.showsOpenSettings {
+                PNButton(L10n.string(.actionOpenSettings), kind: .secondary) {
+                    openAppSettings()
+                }
+                .accessibilityIdentifier(OnboardingID.locationOpenSettings)
+            }
         } actions: {
             PNButton(L10n.string(.locationUseMine), isLoading: viewModel.state.isLocating) {
                 Task { await viewModel.useMyLocation() }
@@ -35,6 +41,14 @@ struct LocationView: View {
         .sheet(isPresented: $viewModel.state.isCityPickerPresented) {
             cityPicker
         }
+    }
+
+    /// Opens this app's page in the Settings app.
+    private func openAppSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else {
+            return
+        }
+        openURL(url)
     }
 
     private var cityPicker: some View {

@@ -37,37 +37,18 @@ final class AppModel {
         observeSessionExpiry()
         await prepareLocalState()
 
-        let progress = await dependencies.onboardingRepository.loadProgress()
-        let hasSession = (try? dependencies.tokenStore.load()) != nil
-
-        guard hasSession else {
-            // No session: start over, keeping the phone number if the user
-            // had already typed it.
-            let resumesAtPhone = progress?.step == .phone || progress?.step == .code
-            showOnboarding(
-                startStep: resumesAtPhone ? .phone : .welcome,
-                phone: progress?.phone,
-                displayName: nil
-            )
-            return
+        // Local progress, the session and (when needed) `GET /me` decide
+        // where to open; see `StartupRouter` and docs/06 §7.5.
+        let router = StartupRouter(
+            repository: dependencies.onboardingRepository,
+            logger: dependencies.logger
+        )
+        switch await router.destination() {
+        case let .home(displayName):
+            showHome(displayName: displayName)
+        case let .onboarding(step, phone, displayName):
+            showOnboarding(startStep: step, phone: phone, displayName: displayName)
         }
-
-        if let progress, progress.step == .completed {
-            showHome(displayName: progress.displayName ?? "")
-            return
-        }
-        if let progress, progress.step.requiresSession {
-            // Session and an unfinished flow: resume at the saved step.
-            showOnboarding(
-                startStep: progress.step,
-                phone: progress.phone,
-                displayName: progress.displayName
-            )
-            return
-        }
-
-        // A session without usable local progress: ask the server.
-        await resumeFromServer(phone: progress?.phone)
     }
 
     // MARK: - Phases
@@ -76,6 +57,7 @@ final class AppModel {
         let model = OnboardingCoordinatorModel(
             repository: dependencies.onboardingRepository,
             locationProvider: dependencies.locationProvider,
+            configuration: dependencies.onboardingConfiguration,
             startStep: startStep,
             prefilledPhone: phone,
             displayName: displayName,
@@ -97,33 +79,10 @@ final class AppModel {
         phase = .home(viewModel)
     }
 
-    private func resumeFromServer(phone: String?) async {
-        do {
-            let me = try await dependencies.onboardingRepository.currentUser()
-            if me.onboardingCompleted {
-                await dependencies.onboardingRepository.saveProgress(
-                    OnboardingProgress(step: .completed, phone: me.phone, displayName: me.displayName)
-                )
-                showHome(displayName: me.displayName)
-            } else {
-                showOnboarding(startStep: .consents, phone: me.phone, displayName: me.displayName)
-            }
-        } catch {
-            let appError = AppError.wrapping(error)
-            if appError.code == AppError.Code.unauthorized {
-                // The session is gone (refresh rejected or no tokens).
-                showOnboarding(startStep: .welcome, phone: phone, displayName: nil)
-            } else {
-                // Offline or a server problem: continue with the first
-                // authenticated step; its request shows the error if needed.
-                showOnboarding(startStep: .consents, phone: phone, displayName: nil)
-            }
-        }
-    }
-
     // MARK: - Session
 
-    /// When a token refresh is rejected the API client clears the session;
+    /// When the session ends on its own (refresh rejected, or a second 401
+    /// after a refresh) the session owner has already deleted the tokens;
     /// the user then returns to Welcome.
     private func observeSessionExpiry() {
         let expirations = dependencies.client.sessionExpired
@@ -135,11 +94,7 @@ final class AppModel {
     }
 
     private func sessionExpired() async {
-        do {
-            try await dependencies.progressStore.clear()
-        } catch {
-            // A stale row is harmless: without a session the app starts over.
-        }
+        await dependencies.onboardingRepository.clearProgress()
         showOnboarding(startStep: .welcome, phone: nil, displayName: nil)
     }
 
@@ -149,17 +104,13 @@ final class AppModel {
         // Keychain items survive app deletion. On the first launch after an
         // install, remove any session left behind by a previous install.
         if !defaults.bool(forKey: AppModel.hasLaunchedKey) {
-            try? dependencies.tokenStore.clear()
+            await dependencies.sessionManager.clear()
             defaults.set(true, forKey: AppModel.hasLaunchedKey)
         }
 
         if AppConfiguration.shouldResetState {
-            try? dependencies.tokenStore.clear()
-            do {
-                try await dependencies.progressStore.clear()
-            } catch {
-                // Ignored: only used by UI tests.
-            }
+            await dependencies.sessionManager.clear()
+            await dependencies.onboardingRepository.clearProgress()
         }
     }
 }

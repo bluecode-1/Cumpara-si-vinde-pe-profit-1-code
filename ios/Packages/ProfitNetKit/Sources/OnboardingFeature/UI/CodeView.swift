@@ -1,7 +1,8 @@
 import DesignSystem
 import SwiftUI
 
-/// Step 3: the six-digit SMS code. Submits automatically at the sixth digit.
+/// Step 3: the six-digit SMS code. Submits automatically at the sixth digit;
+/// "Continue" (and the keyboard's Done action) submits again after an error.
 @MainActor
 struct CodeView: View {
     @Bindable var viewModel: CodeViewModel
@@ -16,18 +17,32 @@ struct CodeView: View {
                 .keyboardType(.numberPad)
                 .textContentType(.oneTimeCode)
                 .multilineTextAlignment(.center)
+                .submitLabel(.done)
                 .focused($isFieldFocused)
+                .onSubmit {
+                    Task { await viewModel.submit() }
+                }
                 .accessibilityLabel(L10n.string(.codeLabel))
                 .accessibilityIdentifier(OnboardingID.codeField)
                 .pnFieldStyle(isError: viewModel.state.error != nil)
-
-            if viewModel.state.isSubmitting {
-                ProgressView()
-                    .frame(maxWidth: .infinity)
-                    .accessibilityHidden(true)
-            }
+                .toolbar {
+                    // The number pad has no return key: offer Done above it.
+                    ToolbarItemGroup(placement: .keyboard) {
+                        Spacer()
+                        Button(L10n.string(.actionFinish)) {
+                            Task { await viewModel.submit() }
+                        }
+                        .disabled(!viewModel.state.canSubmit)
+                    }
+                }
 
             ErrorMessageView(error: viewModel.state.error)
+
+            PNButton(L10n.string(.actionContinue), isLoading: viewModel.state.isSubmitting) {
+                Task { await viewModel.submit() }
+            }
+            .disabled(!viewModel.state.canSubmit)
+            .accessibilityIdentifier(OnboardingID.codeContinue)
         } actions: {
             if viewModel.state.secondsUntilResend > 0 {
                 Text(L10n.format(.codeResendIn, viewModel.state.secondsUntilResend))

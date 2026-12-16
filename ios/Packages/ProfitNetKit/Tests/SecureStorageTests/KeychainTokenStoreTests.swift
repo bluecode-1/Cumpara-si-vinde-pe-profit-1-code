@@ -31,9 +31,16 @@ final class KeychainTokenStoreTests: XCTestCase {
         try super.tearDownWithError()
     }
 
-    private func saveOrSkip(_ tokens: TokenPair) throws {
+    private func session(_ access: String, _ refresh: String, expiresAt: Date? = nil) -> StoredSession {
+        StoredSession(
+            tokens: TokenPair(accessToken: access, refreshToken: refresh, expiresInSeconds: 900),
+            expiresAt: expiresAt
+        )
+    }
+
+    private func saveOrSkip(_ session: StoredSession) throws {
         do {
-            try store.save(tokens)
+            try store.save(session)
         } catch let error as KeychainError where error.status == errSecMissingEntitlement {
             throw XCTSkip("Keychain is not available in this test process (OSStatus \(error.status))")
         }
@@ -44,20 +51,20 @@ final class KeychainTokenStoreTests: XCTestCase {
     }
 
     func testSaveThenLoadRoundTrips() throws {
-        let tokens = TokenPair(accessToken: "a", refreshToken: "r", expiresInSeconds: 900)
-        try saveOrSkip(tokens)
-        XCTAssertEqual(try store.load(), tokens)
+        let saved = session("a", "r", expiresAt: Date(timeIntervalSince1970: 1_800_000_900))
+        try saveOrSkip(saved)
+        XCTAssertEqual(try store.load(), saved)
     }
 
-    func testSaveReplacesExistingTokens() throws {
-        try saveOrSkip(TokenPair(accessToken: "a1", refreshToken: "r1", expiresInSeconds: 900))
-        let newer = TokenPair(accessToken: "a2", refreshToken: "r2", expiresInSeconds: 600)
+    func testSaveReplacesExistingSession() throws {
+        try saveOrSkip(session("a1", "r1"))
+        let newer = session("a2", "r2", expiresAt: Date(timeIntervalSince1970: 1_800_000_600))
         try saveOrSkip(newer)
         XCTAssertEqual(try store.load(), newer)
     }
 
-    func testClearRemovesTokens() throws {
-        try saveOrSkip(TokenPair(accessToken: "a", refreshToken: "r", expiresInSeconds: 900))
+    func testClearRemovesSession() throws {
+        try saveOrSkip(session("a", "r"))
         try store.clear()
         XCTAssertNil(try store.load())
     }

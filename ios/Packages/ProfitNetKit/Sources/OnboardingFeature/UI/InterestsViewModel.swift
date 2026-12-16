@@ -8,6 +8,9 @@ public struct InterestsScreenState: Equatable, Sendable {
     public var selectedIds: Set<String> = []
     public var isLoading: Bool = false
     public var isSubmitting: Bool = false
+    /// True after the categories could not be loaded; the screen then offers
+    /// a retry.
+    public var loadFailed: Bool = false
     public var error: ScreenError?
 
     public init() {}
@@ -33,6 +36,7 @@ public final class InterestsViewModel {
             return
         }
         state.isLoading = true
+        state.loadFailed = false
         do {
             state.categories = try await repository.topLevelCategories()
             state.isLoading = false
@@ -40,8 +44,18 @@ public final class InterestsViewModel {
             state.isLoading = false
         } catch {
             state.isLoading = false
+            state.loadFailed = true
             state.error = ScreenError(ErrorMessages.key(for: error))
         }
+    }
+
+    /// "Retry" after a failed load.
+    public func retryLoad() async {
+        guard !state.isSubmitting else {
+            return
+        }
+        state.error = nil
+        await load()
     }
 
     public func isSelected(_ category: CatalogCategory) -> Bool {

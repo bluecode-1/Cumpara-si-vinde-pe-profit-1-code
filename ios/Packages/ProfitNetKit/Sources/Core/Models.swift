@@ -17,6 +17,66 @@ public struct TokenPair: Codable, Equatable, Sendable {
     }
 }
 
+/// What the secure storage holds: the token pair plus the moment the access
+/// token expires. Saved as one value so the pair is always written atomically.
+///
+/// The JSON form is flat: `accessToken`, `refreshToken`, `expiresInSeconds`
+/// and the optional `expiresAt` (seconds since 1970). A value stored by an
+/// earlier app version has no `expiresAt` and still decodes; its expiry is
+/// then unknown and no proactive refresh is attempted for it.
+public struct StoredSession: Codable, Equatable, Sendable {
+    public let tokens: TokenPair
+    public let expiresAt: Date?
+
+    public init(tokens: TokenPair, expiresAt: Date? = nil) {
+        self.tokens = tokens
+        self.expiresAt = expiresAt
+    }
+
+    /// A session whose expiry is `issuedAt` plus the pair's `expiresInSeconds`.
+    public init(tokens: TokenPair, issuedAt: Date) {
+        self.tokens = tokens
+        self.expiresAt = issuedAt.addingTimeInterval(TimeInterval(max(0, tokens.expiresInSeconds)))
+    }
+
+    public var accessToken: String { tokens.accessToken }
+    public var refreshToken: String { tokens.refreshToken }
+
+    private enum CodingKeys: String, CodingKey {
+        case accessToken
+        case refreshToken
+        case expiresInSeconds
+        case expiresAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let accessToken = try container.decode(String.self, forKey: .accessToken)
+        let refreshToken = try container.decode(String.self, forKey: .refreshToken)
+        let expiresInSeconds = try container.decode(Int.self, forKey: .expiresInSeconds)
+        self.tokens = TokenPair(
+            accessToken: accessToken,
+            refreshToken: refreshToken,
+            expiresInSeconds: expiresInSeconds
+        )
+        if let seconds = try container.decodeIfPresent(Double.self, forKey: .expiresAt) {
+            self.expiresAt = Date(timeIntervalSince1970: seconds)
+        } else {
+            self.expiresAt = nil
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(tokens.accessToken, forKey: .accessToken)
+        try container.encode(tokens.refreshToken, forKey: .refreshToken)
+        try container.encode(tokens.expiresInSeconds, forKey: .expiresInSeconds)
+        if let expiresAt {
+            try container.encode(expiresAt.timeIntervalSince1970, forKey: .expiresAt)
+        }
+    }
+}
+
 /// Response of `POST /auth/otp/verify`: a flat object with the token fields
 /// plus `user` and `isNewUser`.
 public struct AuthSession: Decodable, Equatable, Sendable {
@@ -269,16 +329,14 @@ public struct ConsentInput: Codable, Equatable, Hashable, Sendable {
     public let granted: Bool
     public let policyVersion: String
 
-    public init(purpose: ConsentPurpose, granted: Bool, policyVersion: String = PolicyVersion.current) {
+    /// - Parameter policyVersion: The policy version the user saw. It comes
+    ///   from the build configuration (`POLICY_VERSION`), never from a
+    ///   constant in code.
+    public init(purpose: ConsentPurpose, granted: Bool, policyVersion: String) {
         self.purpose = purpose
         self.granted = granted
         self.policyVersion = policyVersion
     }
-}
-
-public enum PolicyVersion {
-    /// The policy version sent with every consent (onboarding specification §3).
-    public static let current = "2026-11"
 }
 
 // MARK: - Catalog

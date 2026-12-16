@@ -3,6 +3,8 @@ import Foundation
 /// What the stub server answers to one request.
 enum StubResponse {
     case http(status: Int, body: Data, contentType: String)
+    /// A response with extra headers (for example `Retry-After`).
+    case httpWithHeaders(status: Int, body: Data, headers: [String: String])
     case failure(URLError)
 
     static func json(_ status: Int, _ body: Data) -> StubResponse {
@@ -24,6 +26,8 @@ struct RecordedRequest {
     let method: String
     let path: String
     let authorization: String?
+    let idempotencyKey: String?
+    let acceptLanguage: String?
     let body: Data?
 }
 
@@ -85,6 +89,8 @@ final class StubURLProtocol: URLProtocol {
             method: request.httpMethod ?? "GET",
             path: url.path,
             authorization: request.value(forHTTPHeaderField: "Authorization"),
+            idempotencyKey: request.value(forHTTPHeaderField: "Idempotency-Key"),
+            acceptLanguage: request.value(forHTTPHeaderField: "Accept-Language"),
             body: Self.bodyData(of: request)
         )
         guard let handler = Self.record(recordedRequest) else {
@@ -96,21 +102,27 @@ final class StubURLProtocol: URLProtocol {
         case .failure(let error):
             client?.urlProtocol(self, didFailWithError: error)
         case .http(let status, let body, let contentType):
-            guard let response = HTTPURLResponse(
-                url: url,
-                statusCode: status,
-                httpVersion: "HTTP/1.1",
-                headerFields: ["Content-Type": contentType]
-            ) else {
-                client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
-                return
-            }
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            if !body.isEmpty {
-                client?.urlProtocol(self, didLoad: body)
-            }
-            client?.urlProtocolDidFinishLoading(self)
+            respond(url: url, status: status, body: body, headers: ["Content-Type": contentType])
+        case .httpWithHeaders(let status, let body, let headers):
+            respond(url: url, status: status, body: body, headers: headers)
         }
+    }
+
+    private func respond(url: URL, status: Int, body: Data, headers: [String: String]) {
+        guard let response = HTTPURLResponse(
+            url: url,
+            statusCode: status,
+            httpVersion: "HTTP/1.1",
+            headerFields: headers
+        ) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        if !body.isEmpty {
+            client?.urlProtocol(self, didLoad: body)
+        }
+        client?.urlProtocolDidFinishLoading(self)
     }
 
     override func stopLoading() {}

@@ -6,6 +6,7 @@ import SwiftData
 public final class OnboardingProgressRecord {
     /// Raw value of `OnboardingStep`.
     public var stepRawValue: String
+    /// E.164 number, kept only until the code was verified (docs/06 §7.5).
     public var phone: String?
     public var displayName: String?
     public var updatedAt: Date

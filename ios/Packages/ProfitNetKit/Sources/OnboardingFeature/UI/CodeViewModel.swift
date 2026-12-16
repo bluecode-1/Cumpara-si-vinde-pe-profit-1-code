@@ -16,6 +16,13 @@ public struct CodeScreenState: Equatable, Sendable {
     public var canResend: Bool {
         secondsUntilResend == 0 && !isResending && !isSubmitting
     }
+
+    /// "Continue" (and the keyboard's Done action) is available when six
+    /// digits are entered and no request is running. It lets the user retry
+    /// after a network or rate-limit error without retyping the code.
+    public var canSubmit: Bool {
+        OTPCodeValidator.isValid(code) && !isSubmitting && !isResending
+    }
 }
 
 @MainActor
@@ -61,7 +68,7 @@ public final class CodeViewModel {
     }
 
     public func submit() async {
-        guard !state.isSubmitting, OTPCodeValidator.isValid(state.code) else {
+        guard state.canSubmit else {
             return
         }
         state.error = nil
@@ -101,7 +108,17 @@ public final class CodeViewModel {
     /// Updates the countdown from the clock. Called once per second by the view.
     public func tick() {
         let remaining = resendDeadline.timeIntervalSince(now())
-        state.secondsUntilResend = max(0, Int(remaining.rounded(.up)))
+        let seconds = max(0, Int(remaining.rounded(.up)))
+        if state.secondsUntilResend != seconds {
+            state.secondsUntilResend = seconds
+        }
+    }
+
+    /// True while the resend countdown runs, that is while the challenge
+    /// is still the one to use. Going back to Phone and sending the same
+    /// number in that time reopens this screen (docs/06 §7.4).
+    public var isCountdownRunning: Bool {
+        resendDeadline.timeIntervalSince(now()) > 0
     }
 
     private func handle(_ error: Error) {
@@ -110,15 +127,12 @@ public final class CodeViewModel {
         case AppError.Code.otpInvalid:
             // A wrong or expired code clears the field.
             state.code = ""
-        case AppError.Code.rateLimited:
-            // Resending stays blocked until the countdown expires. If it
-            // already expired, start it again.
-            tick()
-            if state.secondsUntilResend == 0 {
-                startCountdown(seconds: challenge.retryAfterSeconds)
-            }
         default:
-            break
+            if appError.isRateLimited {
+                // Resending stays blocked for the wait the server asked for
+                // (`Retry-After`, else the body, else 60 s).
+                startCountdown(seconds: appError.effectiveRetryAfterSeconds)
+            }
         }
         state.error = ScreenError(ErrorMessages.key(for: appError))
     }
