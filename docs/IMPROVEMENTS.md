@@ -34,31 +34,40 @@ Each item has an ID so it can be referenced in issues and commits. Severity: **H
 
 ## 1. Cross-cutting (all platforms)
 
+> **Status (2026-12-17): implemented.** The shared rules are in `docs/06-flux-onboarding.md` section 7, and every item below is done on Android, Flutter and iOS. Exceptions:
+> - **X-1:** the four CI workflows exist; whether they pass is known only after their first run on GitHub.
+> - **X-16:** a decision, not code; still open.
+> - **iOS:** has still not been compiled; the first `ios` CI run is its first build.
+>
+> Verified here:
+> - Android: 353 unit tests, lint clean, R8 release build passes, release guard refuses an unconfigured build.
+> - Flutter: `flutter analyze` clean, 394 tests pass.
+
 ### High
 
-- [ ] **X-1. No CI exists.** There is no `.github/` directory. `ios/ci/ios.yml` is a suggested workflow that sits where GitHub never runs it. `docs/06-flux-onboarding.md` states that a contract deviation fails CI on all platforms, which is not true today.
+- [x] **X-1. No CI exists.** There is no `.github/` directory. `ios/ci/ios.yml` is a suggested workflow that sits where GitHub never runs it. `docs/06-flux-onboarding.md` states that a contract deviation fails CI on all platforms, which is not true today.
   - Add workflows for Android (`lint test assembleRelease` plus an emulator job), Flutter (`analyze`, `test`, `build_runner` followed by `git diff --exit-code`, builds) and iOS (move `ios/ci/ios.yml`).
   - Add a contract job: lint `openapi.yaml` (Spectral or Redocly), validate fixtures against schemas, and run the fixture/token sync checks.
 
-- [ ] **X-2. A server error on token refresh logs the user out.** All three clients treat any non-2xx refresh response as "refresh token rejected" and wipe the session. A backend outage, a 429 or a captive-portal page therefore signs everyone out.
+- [x] **X-2. A server error on token refresh logs the user out.** All three clients treat any non-2xx refresh response as "refresh token rejected" and wipe the session. A backend outage, a 429 or a captive-portal page therefore signs everyone out.
   - Android: `android/core/network/.../TokenAuthenticator.java:73-85`
   - Flutter: `flutter/lib/core/network/auth_interceptor.dart:146-153`
   - iOS: `ios/Packages/ProfitNetKit/Sources/Networking/TokenRefresher.swift:65-70`
   - Fix: clear the session only on 400/401/403 (or a specific problem `code`, see A-8). Treat everything else as a transient failure. Add a 503 and a 429 test on each platform.
 
-- [ ] **X-3. Logout can be undone by a refresh that is in flight.** Logout clears the token store without coordinating with the refresh path, so a refresh that completes afterwards writes a fresh token pair back. The next launch finds a session.
+- [x] **X-3. Logout can be undone by a refresh that is in flight.** Logout clears the token store without coordinating with the refresh path, so a refresh that completes afterwards writes a fresh token pair back. The next launch finds a session.
   - Android: `TokenAuthenticator.java:60-87` with `feature/home/.../HomeRepositoryImpl.java:56-61`
   - Flutter: `auth_interceptor.dart:141-145`
   - iOS: `HomeFeature/HomeRepository.swift:38-50`, `OnboardingFeature/Data/DefaultOnboardingRepository.swift:31`, `ProfitNet/AppModel.swift:41,152`
   - Fix: route set, clear and refresh through one owner (lock or actor) with a session generation counter; save refreshed tokens only if the generation is unchanged.
 
-- [ ] **X-4. The Code screen cannot retry after a network or rate-limit error.** Verification fires only when the sixth digit is typed. After a non-`OTP_INVALID` error the digits stay in the field and there is no button, so the user must delete and retype a digit.
+- [x] **X-4. The Code screen cannot retry after a network or rate-limit error.** Verification fires only when the sixth digit is typed. After a non-`OTP_INVALID` error the digits stay in the field and there is no button, so the user must delete and retype a digit.
   - Android: `ui/code/CodeViewModel.java:81-92,125-133`, `fragment_code.xml`. Rotating the screen in this state also silently resubmits.
   - Flutter: `presentation/code_screen.dart:62-87`
   - iOS: `UI/CodeView.swift:15-48`, `UI/CodeViewModel.swift:53-61`
   - Fix: show a "Continue / Retry" action when six digits are present and no request is running; handle the keyboard's Done action.
 
-- [ ] **X-5. Release builds ship with certificate pinning off and a placeholder host, and nothing stops that.** `docs/02-arhitectura-sistem.md` requires pinning with a backup pin.
+- [x] **X-5. Release builds ship with certificate pinning off and a placeholder host, and nothing stops that.** `docs/02-arhitectura-sistem.md` requires pinning with a backup pin.
   - Android: `core/network/build.gradle:10-12` defaults to `https://api.profitnet.example/v1/` and an empty pin list; `CertificatePinnerFactory.java:22-24` returns `CertificatePinner.DEFAULT` when empty.
   - Flutter: `core/network/api_config.dart:20-26` hard-codes `CertificatePinning.disabled`; pins cannot be supplied by configuration. The mechanism pins the leaf certificate hash, so each renewal would lock out installed apps.
   - iOS: `ProfitNet/AppDependencies.swift:98` has an empty pin set. `PinningDelegate.swift:59-71` hashes the raw key bytes rather than the SPKI, so iOS pins would differ from Android's.
@@ -67,38 +76,38 @@ Each item has an ID so it can be referenced in issues and commits. Severity: **H
 
 ### Medium
 
-- [ ] **X-6. The 429 wait time is guessed.** The 429 response carries no retry value, so each client reuses the original `retryAfterSeconds`. Android falls back to 30 s when that is 0; Flutter and iOS start a 0 s countdown, which leaves Resend enabled.
+- [x] **X-6. The 429 wait time is guessed.** The 429 response carries no retry value, so each client reuses the original `retryAfterSeconds`. Android falls back to 30 s when that is 0; Flutter and iOS start a 0 s countdown, which leaves Resend enabled.
   - Android `CodeViewModel.java:31,155-159`; Flutter `code_controller.dart:123-138`; iOS `CodeViewModel.swift:113-118`.
   - Fix: add `Retry-After` to the contract (A-3), carry it in the error type, and share one default.
 
-- [ ] **X-7. Consent is recorded for documents the user cannot open.** The Terms and Privacy rows are plain labels with no links on all three platforms. This is listed as a known gap in `docs/06`, but it is a GDPR problem and should block release. Drive `policyVersion` from configuration instead of a constant.
+- [x] **X-7. Consent is recorded for documents the user cannot open.** The Terms and Privacy rows are plain labels with no links on all three platforms. This is listed as a known gap in `docs/06`, but it is a GDPR problem and should block release. Drive `policyVersion` from configuration instead of a constant.
 
-- [ ] **X-8. No `Idempotency-Key` is sent.** The contract says mutating requests accept one; no client sends it. A retried `POST /auth/otp/request` can send a second SMS. Add an interceptor on each platform. Flutter is also missing the `RetryInterceptor` that `docs/04-structura-proiect.md` lists.
+- [x] **X-8. No `Idempotency-Key` is sent.** The contract says mutating requests accept one; no client sends it. A retried `POST /auth/otp/request` can send a second SMS. Add an interceptor on each platform. Flutter is also missing the `RetryInterceptor` that `docs/04-structura-proiect.md` lists.
 
-- [ ] **X-9. Local onboarding state is never reconciled with the server.** Start-up routing trusts local storage only. If the app dies between saving tokens and saving progress, an onboarded user is sent back through the flow.
+- [x] **X-9. Local onboarding state is never reconciled with the server.** Start-up routing trusts local storage only. If the app dies between saving tokens and saving progress, an onboarded user is sent back through the flow.
   - Android `StartDestinationResolver.java:34-51`; Flutter `session_controller.dart:24-34` (`GET /me` is absent from `onboarding_api.dart`).
   - Fix: when the local step is not "completed", check `GET /me`.
 
-- [ ] **X-10. A lost refresh response forces a logout later.** The contract revokes the whole token family on reuse. If the refresh reaches the server but the response is lost, the next refresh is a reuse. Agree a short server-side grace window. All clients also ignore `expiresInSeconds`, so every expiry costs a failed request; refresh shortly before expiry instead.
+- [x] **X-10. A lost refresh response forces a logout later.** The contract revokes the whole token family on reuse. If the refresh reaches the server but the response is lost, the next refresh is a reuse. Agree a short server-side grace window. All clients also ignore `expiresInSeconds`, so every expiry costs a failed request; refresh shortly before expiry instead.
 
-- [ ] **X-11. Display-name validation differs by platform.** Android and Flutter count code points; iOS counts grapheme clusters (`Validation.swift:48-49`), so an emoji-heavy name can pass on iOS and exceed the contract's `maxLength: 40`. Android's `strip()` does not remove NBSP while the others do. Define the rule in `docs/06`, use `unicodeScalars.count` on iOS, and add shared test vectors.
+- [x] **X-11. Display-name validation differs by platform.** Android and Flutter count code points; iOS counts grapheme clusters (`Validation.swift:48-49`), so an emoji-heavy name can pass on iOS and exceed the contract's `maxLength: 40`. Android's `strip()` does not remove NBSP while the others do. Define the rule in `docs/06`, use `unicodeScalars.count` on iOS, and add shared test vectors.
 
-- [ ] **X-12. The phone number is stored in plaintext after it is needed.** Android (`OnboardingProgressEntity.java:28-31`) and iOS (`OnboardingProgressRecord.swift:9`) keep the E.164 number in the progress row after verification and after completion. Clear it once the OTP is verified and expire abandoned rows.
+- [x] **X-12. The phone number is stored in plaintext after it is needed.** Android (`OnboardingProgressEntity.java:28-31`) and iOS (`OnboardingProgressRecord.swift:9`) keep the E.164 number in the progress row after verification and after completion. Clear it once the OTP is verified and expire abandoned rows.
 
-- [ ] **X-13. Resume behaviour differs.** With no session, Flutter restarts at Welcome with nothing saved (`pending_otp_challenge.dart:8-16`). `docs/06` says Android and iOS reopen on Phone with the number prefilled, but the Android code opens Welcome (`StartDestinationResolver.java:35-37`). Align code and spec.
+- [x] **X-13. Resume behaviour differs.** With no session, Flutter restarts at Welcome with nothing saved (`pending_otp_challenge.dart:8-16`). `docs/06` says Android and iOS reopen on Phone with the number prefilled, but the Android code opens Welcome (`StartDestinationResolver.java:35-37`). Align code and spec.
 
-- [ ] **X-14. No diagnostics anywhere.** No client has logging or crash reporting, so decode, keystore and persistence failures are invisible. The good side is that no phone number, OTP or token is logged. Add a redacting logger and a crash reporter hook.
+- [x] **X-14. No diagnostics anywhere.** No client has logging or crash reporting, so decode, keystore and persistence failures are invisible. The good side is that no phone number, OTP or token is logged. Add a redacting logger and a crash reporter hook.
 
-- [ ] **X-15. Three sync mechanisms for shared assets.** Android copies fixtures at build time; Flutter commits copies guarded by a unit test; iOS commits two copies checked by a script that only the inactive workflow runs. Android fonts and colours are hand-copied with no check. All copies are identical today. Replace with one root sync-and-check script run in CI, and add an Android token parity test.
+- [x] **X-15. Three sync mechanisms for shared assets.** Android copies fixtures at build time; Flutter commits copies guarded by a unit test; iOS commits two copies checked by a script that only the inactive workflow runs. Android fonts and colours are hand-copied with no check. All copies are identical today. Replace with one root sync-and-check script run in CI, and add an Android token parity test.
 
 - [ ] **X-16. Three hand-written clients for an MVP.** Every finding in this section had to be made three times. Fixtures cover 9 of 84 operations and there is no model code generation. Decide whether all three clients are needed before feature work starts, and generate models from the contract if they are.
 
 ### Low
 
-- [ ] **X-17.** "Location unavailable" is not distinguished from "permission denied" (Flutter `location_controller.dart:51-55`; iOS shows the generic error). The spec string `location_unavailable` is missing on Flutter and iOS. No platform offers a route to system settings after a permanent denial.
-- [ ] **X-18.** Error mapping is narrow: validation field errors (`Problem.errors`) are parsed and dropped, and 401, 5xx and timeouts mostly show the generic message.
-- [ ] **X-19.** Phone normalisation treats exotic whitespace differently: a pasted number with U+202F or U+2009 is rejected on Android (`PhoneNumberNormalizer.java:15`) and accepted elsewhere.
-- [ ] **X-20.** Root `README.md` has no build instructions and does not say the backend is absent. No `LICENSE`, `CODEOWNERS` or `.editorconfig`. Root `.gitignore` lacks `.env`, `*.jks`, `key.properties`, `google-services.json`, `GoogleService-Info.plist`.
+- [x] **X-17.** "Location unavailable" is not distinguished from "permission denied" (Flutter `location_controller.dart:51-55`; iOS shows the generic error). The spec string `location_unavailable` is missing on Flutter and iOS. No platform offers a route to system settings after a permanent denial.
+- [x] **X-18.** Error mapping is narrow: validation field errors (`Problem.errors`) are parsed and dropped, and 401, 5xx and timeouts mostly show the generic message.
+- [x] **X-19.** Phone normalisation treats exotic whitespace differently: a pasted number with U+202F or U+2009 is rejected on Android (`PhoneNumberNormalizer.java:15`) and accepted elsewhere.
+- [x] **X-20.** Root `README.md` has no build instructions and does not say the backend is absent. No `LICENSE`, `CODEOWNERS` or `.editorconfig`. Root `.gitignore` lacks `.env`, `*.jks`, `key.properties`, `google-services.json`, `GoogleService-Info.plist`.
 
 ---
 
