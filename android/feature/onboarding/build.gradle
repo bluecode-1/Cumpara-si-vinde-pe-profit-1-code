@@ -1,9 +1,30 @@
+import ro.profitnet.buildlogic.BuildSettings
+
 plugins {
     id 'profitnet.android-feature'
 }
 
+// Legal documents the user consents to, and the policy version sent with every consent.
+// Overridable with -Pprofitnet.termsUrl=..., -Pprofitnet.privacyUrl=... and
+// -Pprofitnet.policyVersion=...; the defaults are placeholders until the documents exist.
+def termsUrl = BuildSettings.requireHttpsUrl('profitnet.termsUrl',
+        BuildSettings.termsUrl(providers).get())
+def privacyUrl = BuildSettings.requireHttpsUrl('profitnet.privacyUrl',
+        BuildSettings.privacyUrl(providers).get())
+def policyVersion = BuildSettings.requirePolicyVersion(BuildSettings.policyVersion(providers).get())
+
 android {
     namespace 'ro.profitnet.app.feature.onboarding'
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    defaultConfig {
+        buildConfigField 'String', 'TERMS_URL', "\"${termsUrl}\""
+        buildConfigField 'String', 'PRIVACY_URL', "\"${privacyUrl}\""
+        buildConfigField 'String', 'POLICY_VERSION', "\"${policyVersion}\""
+    }
 }
 
 dependencies {

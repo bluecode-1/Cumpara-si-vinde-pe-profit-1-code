@@ -2,6 +2,8 @@ package ro.profitnet.app.core.network;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -16,6 +18,7 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import okhttp3.OkHttpClient;
 import okhttp3.mockwebserver.Dispatcher;
@@ -33,10 +36,12 @@ import org.junit.Test;
 
 import ro.profitnet.app.core.common.AppError;
 import ro.profitnet.app.core.common.Result;
+import ro.profitnet.app.core.common.diagnostics.AppLogger;
 import ro.profitnet.app.core.network.api.AuthApi;
 import ro.profitnet.app.core.network.api.CatalogApi;
 import ro.profitnet.app.core.network.api.MeApi;
 import ro.profitnet.app.core.network.dto.MeDto;
+import ro.profitnet.app.core.network.dto.MeUpdateDto;
 import ro.profitnet.app.core.security.SessionManager;
 
 public class TokenAuthenticatorTest {
@@ -46,10 +51,13 @@ public class TokenAuthenticatorTest {
     // Values of api/fixtures/auth_refresh.200.json
     private static final String NEW_ACCESS = "fixture.access.token.2";
     private static final String NEW_REFRESH = "fixture-refresh-token-2";
+    private static final long NOW = 1_700_000_000_000L;
+    private static final long LIFETIME_SECONDS = 900;
 
     private MockWebServer server;
     private SessionManager sessionManager;
     private AtomicInteger expiredCalls;
+    private final AtomicLong now = new AtomicLong(NOW);
     private MeApi meApi;
     private CatalogApi catalogApi;
     private ApiCaller apiCaller;
@@ -59,25 +67,31 @@ public class TokenAuthenticatorTest {
         server = new MockWebServer();
         server.start();
 
-        sessionManager = new SessionManager(new InMemoryTokenStore());
-        sessionManager.saveTokens(OLD_ACCESS, OLD_REFRESH);
+        sessionManager = new SessionManager(new InMemoryTokenStore(), now::get);
+        sessionManager.saveTokens(OLD_ACCESS, OLD_REFRESH, LIFETIME_SECONDS);
         expiredCalls = new AtomicInteger();
         sessionManager.addSessionExpiredListener(expiredCalls::incrementAndGet);
 
         Gson gson = new Gson();
-        // Same wiring as NetworkModule: the refresh API has no authenticator.
+        ProblemJsonParser parser = new ProblemJsonParser(gson);
+        // Same wiring as NetworkModule: the refresh API has no authenticator and no auth
+        // interceptor.
         OkHttpClient baseClient = new OkHttpClient.Builder()
                 .readTimeout(5, TimeUnit.SECONDS)
+                .addInterceptor(new IdempotencyKeyInterceptor())
                 .build();
         AuthApi refreshApi = retrofit(baseClient, gson).create(AuthApi.class);
-        OkHttpClient client = baseClient.newBuilder()
-                .addInterceptor(new AuthInterceptor(sessionManager))
-                .authenticator(new TokenAuthenticator(sessionManager, refreshApi))
+        TokenRefresher refresher =
+                new TokenRefresher(sessionManager, refreshApi, parser, now::get, AppLogger.NONE);
+        OkHttpClient.Builder builder = baseClient.newBuilder();
+        builder.interceptors().add(0, new AuthInterceptor(sessionManager, refresher));
+        OkHttpClient client = builder
+                .authenticator(new TokenAuthenticator(sessionManager, refresher, AppLogger.NONE))
                 .build();
         Retrofit retrofit = retrofit(client, gson);
         meApi = retrofit.create(MeApi.class);
         catalogApi = retrofit.create(CatalogApi.class);
-        apiCaller = new ApiCaller(new ProblemJsonParser(gson));
+        apiCaller = new ApiCaller(parser);
     }
 
     @After
@@ -99,11 +113,15 @@ public class TokenAuthenticatorTest {
                 .setBody(body);
     }
 
-    private static MockResponse unauthorized() {
-        return new MockResponse().setResponseCode(401)
+    private static MockResponse problem(int status, String code) {
+        return new MockResponse().setResponseCode(status)
                 .setHeader("Content-Type", "application/problem+json")
-                .setBody("{\"type\":\"about:blank\",\"title\":\"Unauthorized\","
-                        + "\"status\":401,\"code\":\"UNAUTHORIZED\"}");
+                .setBody("{\"type\":\"about:blank\",\"title\":\"x\",\"status\":" + status
+                        + ",\"code\":\"" + code + "\"}");
+    }
+
+    private static MockResponse unauthorized() {
+        return problem(401, "UNAUTHORIZED");
     }
 
     @Test
@@ -157,11 +175,14 @@ public class TokenAuthenticatorTest {
 
         assertEquals(NEW_ACCESS, sessionManager.getAccessToken());
         assertEquals(NEW_REFRESH, sessionManager.getRefreshToken());
+        // expiresInSeconds of the fixture is kept as a moment in time.
+        assertFalse(sessionManager.snapshot().expiresWithin(60_000L, NOW + 839_000L));
+        assertTrue(sessionManager.snapshot().expiresWithin(60_000L, NOW + 841_000L));
         assertEquals(0, expiredCalls.get());
     }
 
     @Test
-    public void retriesOnlyOnceWhenTheFreshTokenIsAlsoRejected() throws Exception {
+    public void second401AfterASuccessfulRefreshClearsTheSession() throws Exception {
         server.enqueue(unauthorized());
         server.enqueue(json(200, Fixtures.read("auth_refresh.200.json")));
         server.enqueue(unauthorized());
@@ -172,34 +193,82 @@ public class TokenAuthenticatorTest {
         assertEquals(new AppError(AppError.CODE_UNAUTHORIZED, 401), result.getError());
         // original + refresh + one retry, and no second refresh
         assertEquals(3, server.getRequestCount());
-    }
-
-    @Test
-    public void rejectedRefreshClearsSessionAndNotifies() throws Exception {
-        server.enqueue(unauthorized());
-        server.enqueue(unauthorized()); // the refresh call itself is rejected
-
-        Result<MeDto> result = apiCaller.execute(meApi.getMe());
-
-        assertTrue(result.isFailure());
-        assertEquals(401, result.getError().getHttpStatus());
-        assertEquals(2, server.getRequestCount());
         assertFalse(sessionManager.hasSession());
-        assertNull(sessionManager.getAccessToken());
-        assertNull(sessionManager.getRefreshToken());
         assertEquals(1, expiredCalls.get());
     }
 
     @Test
-    public void malformedRefreshResponseClearsSession() throws Exception {
+    public void refreshRejectedWith400Or401Or403ClearsSessionAndNotifies() throws Exception {
+        int[] statuses = {400, 401, 403};
+        for (int i = 0; i < statuses.length; i++) {
+            sessionManager.saveTokens(OLD_ACCESS, OLD_REFRESH, LIFETIME_SECONDS);
+            server.enqueue(unauthorized());
+            server.enqueue(problem(statuses[i], "REFRESH_TOKEN_INVALID"));
+
+            Result<MeDto> result = apiCaller.execute(meApi.getMe());
+
+            assertTrue(result.isFailure());
+            assertEquals(401, result.getError().getHttpStatus());
+            assertFalse("status " + statuses[i], sessionManager.hasSession());
+            assertNull(sessionManager.getRefreshToken());
+            assertEquals(i + 1, expiredCalls.get());
+        }
+        assertEquals(6, server.getRequestCount());
+    }
+
+    @Test
+    public void refreshAnswered503KeepsTheSession() throws Exception {
+        server.enqueue(unauthorized());
+        server.enqueue(new MockResponse().setResponseCode(503).setBody("<html>down</html>"));
+
+        Result<MeDto> result = apiCaller.execute(meApi.getMe());
+
+        assertTrue(result.isFailure());
+        assertEquals(503, result.getError().getHttpStatus());
+        assertTrue(sessionManager.hasSession());
+        assertEquals(OLD_ACCESS, sessionManager.getAccessToken());
+        assertEquals(OLD_REFRESH, sessionManager.getRefreshToken());
+        assertEquals(0, expiredCalls.get());
+        assertEquals(2, server.getRequestCount());
+    }
+
+    @Test
+    public void refreshAnswered429KeepsTheSessionAndCarriesTheWaitingTime() throws Exception {
+        server.enqueue(unauthorized());
+        server.enqueue(problem(429, "RATE_LIMITED").setHeader("Retry-After", "17"));
+
+        Result<MeDto> result = apiCaller.execute(meApi.getMe());
+
+        assertTrue(result.getError().isRateLimited());
+        assertEquals(17, result.getError().getRetryAfterSeconds());
+        assertTrue(sessionManager.hasSession());
+        assertEquals(OLD_REFRESH, sessionManager.getRefreshToken());
+        assertEquals(0, expiredCalls.get());
+    }
+
+    @Test
+    public void refreshSuccessWithoutUsableTokensKeepsTheSession() throws Exception {
         server.enqueue(unauthorized());
         server.enqueue(json(200, "{\"accessToken\":\"only-access\"}"));
 
         Result<MeDto> result = apiCaller.execute(meApi.getMe());
 
         assertTrue(result.isFailure());
-        assertFalse(sessionManager.hasSession());
-        assertEquals(1, expiredCalls.get());
+        assertTrue(sessionManager.hasSession());
+        assertEquals(OLD_ACCESS, sessionManager.getAccessToken());
+        assertEquals(0, expiredCalls.get());
+    }
+
+    @Test
+    public void unreadableRefreshResponseKeepsTheSession() throws Exception {
+        server.enqueue(unauthorized());
+        server.enqueue(json(200, "{not json"));
+
+        Result<MeDto> result = apiCaller.execute(meApi.getMe());
+
+        assertTrue(result.isFailure());
+        assertTrue(sessionManager.hasSession());
+        assertEquals(0, expiredCalls.get());
     }
 
     @Test
@@ -214,6 +283,121 @@ public class TokenAuthenticatorTest {
         assertTrue(sessionManager.hasSession());
         assertEquals(OLD_REFRESH, sessionManager.getRefreshToken());
         assertEquals(0, expiredCalls.get());
+    }
+
+    @Test
+    public void tokenAboutToExpireIsRefreshedBeforeTheRequest() throws Exception {
+        // 59 s left: less than the 60 s margin.
+        now.set(NOW + (LIFETIME_SECONDS - 59) * 1000L);
+        server.enqueue(json(200, Fixtures.read("auth_refresh.200.json")));
+        server.enqueue(json(200, Fixtures.read("me.onboarded.200.json")));
+
+        Result<MeDto> result = apiCaller.execute(meApi.getMe());
+
+        assertTrue(result.isSuccess());
+        assertEquals("/v1/auth/refresh", server.takeRequest().getPath());
+        RecordedRequest request = server.takeRequest();
+        assertEquals("/v1/me", request.getPath());
+        assertEquals("Bearer " + NEW_ACCESS, request.getHeader("Authorization"));
+        assertEquals(NEW_ACCESS, sessionManager.getAccessToken());
+    }
+
+    @Test
+    public void tokenWithMoreThanAMinuteLeftIsNotRefreshedEarly() throws Exception {
+        now.set(NOW + (LIFETIME_SECONDS - 61) * 1000L);
+        server.enqueue(json(200, Fixtures.read("me.onboarded.200.json")));
+
+        assertTrue(apiCaller.execute(meApi.getMe()).isSuccess());
+
+        assertEquals(1, server.getRequestCount());
+        assertEquals("Bearer " + OLD_ACCESS, server.takeRequest().getHeader("Authorization"));
+    }
+
+    @Test
+    public void transientFailureOfTheEarlyRefreshSendsTheRequestWithTheCurrentToken()
+            throws Exception {
+        now.set(NOW + (LIFETIME_SECONDS - 10) * 1000L);
+        server.enqueue(new MockResponse().setResponseCode(503));
+        server.enqueue(json(200, Fixtures.read("me.onboarded.200.json")));
+
+        assertTrue(apiCaller.execute(meApi.getMe()).isSuccess());
+
+        assertEquals("/v1/auth/refresh", server.takeRequest().getPath());
+        assertEquals("Bearer " + OLD_ACCESS, server.takeRequest().getHeader("Authorization"));
+        assertTrue(sessionManager.hasSession());
+    }
+
+    @Test
+    public void signOutDuringAnInFlightRefreshIsNotUndone() throws Exception {
+        final String refreshBody = Fixtures.read("auth_refresh.200.json");
+        final CountDownLatch refreshReceived = new CountDownLatch(1);
+        final CountDownLatch signedOut = new CountDownLatch(1);
+        server.setDispatcher(new Dispatcher() {
+            @NonNull
+            @Override
+            public MockResponse dispatch(@NonNull RecordedRequest request)
+                    throws InterruptedException {
+                if ("/v1/auth/refresh".equals(request.getPath())) {
+                    refreshReceived.countDown();
+                    // The user signs out while the refresh is on its way back.
+                    signedOut.await(5, TimeUnit.SECONDS);
+                    return json(200, refreshBody);
+                }
+                return unauthorized();
+            }
+        });
+
+        Thread call = new Thread(() -> apiCaller.execute(meApi.getMe()));
+        call.start();
+        assertTrue(refreshReceived.await(5, TimeUnit.SECONDS));
+        sessionManager.clear();
+        signedOut.countDown();
+        call.join(10_000);
+
+        assertFalse(sessionManager.hasSession());
+        assertNull(sessionManager.getAccessToken());
+        assertNull(sessionManager.getRefreshToken());
+    }
+
+    @Test
+    public void mutatingRequestsCarryAnIdempotencyKeyThatSurvivesThe401Retry()
+            throws Exception {
+        server.enqueue(unauthorized());
+        server.enqueue(json(200, Fixtures.read("auth_refresh.200.json")));
+        server.enqueue(json(200, Fixtures.read("me.onboarded.200.json")));
+
+        MeUpdateDto update = new MeUpdateDto();
+        update.displayName = "Ioana";
+        assertTrue(apiCaller.execute(meApi.updateMe(update)).isSuccess());
+
+        RecordedRequest first = server.takeRequest();
+        RecordedRequest refresh = server.takeRequest();
+        RecordedRequest retry = server.takeRequest();
+        String key = first.getHeader(IdempotencyKeyInterceptor.HEADER);
+        assertNotNull(key);
+        assertEquals("PATCH", retry.getMethod());
+        assertEquals(key, retry.getHeader(IdempotencyKeyInterceptor.HEADER));
+        // The refresh is a call of its own.
+        assertNotNull(refresh.getHeader(IdempotencyKeyInterceptor.HEADER));
+        assertNotEquals(key, refresh.getHeader(IdempotencyKeyInterceptor.HEADER));
+    }
+
+    @Test
+    public void everyLogicalCallGetsItsOwnKeyAndReadsGetNone() throws Exception {
+        server.enqueue(json(200, Fixtures.read("me.onboarded.200.json")));
+        server.enqueue(json(200, Fixtures.read("me.onboarded.200.json")));
+        server.enqueue(json(200, Fixtures.read("me.onboarded.200.json")));
+
+        assertTrue(apiCaller.execute(meApi.updateMe(new MeUpdateDto())).isSuccess());
+        assertTrue(apiCaller.execute(meApi.updateMe(new MeUpdateDto())).isSuccess());
+        assertTrue(apiCaller.execute(meApi.getMe()).isSuccess());
+
+        String firstKey = server.takeRequest().getHeader(IdempotencyKeyInterceptor.HEADER);
+        String secondKey = server.takeRequest().getHeader(IdempotencyKeyInterceptor.HEADER);
+        assertNotNull(firstKey);
+        assertNotNull(secondKey);
+        assertNotEquals(firstKey, secondKey);
+        assertNull(server.takeRequest().getHeader(IdempotencyKeyInterceptor.HEADER));
     }
 
     @Test

@@ -16,6 +16,7 @@ import static androidx.test.espresso.matcher.ViewMatchers.withText;
 
 import static org.hamcrest.Matchers.not;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
@@ -150,7 +151,8 @@ public class OnboardingHappyPathTest {
         assertTrue(sessionManager.hasSession());
         OnboardingProgressEntity progress = database.onboardingProgressDao().get();
         assertEquals("COMPLETED", progress.step);
-        assertEquals("+40712345678", progress.phone);
+        // The phone number is removed from local storage once the code is verified.
+        assertNull(progress.phone);
 
         // Sign out returns to Welcome and removes the local session
         onView(withId(ro.profitnet.app.feature.home.R.id.logoutButton))

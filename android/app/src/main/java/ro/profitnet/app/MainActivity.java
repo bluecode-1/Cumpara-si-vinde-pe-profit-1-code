@@ -68,7 +68,13 @@ public class MainActivity extends AppCompatActivity {
                 : ro.profitnet.app.feature.onboarding.R.id.onboarding_graph);
         navController.setGraph(graph);
         if (freshLaunch && start.getResumeDeepLink() != null) {
-            navigateClearingBackStack(start.getResumeDeepLink());
+            if (start.isWelcomeBeneath()) {
+                // On top of the graph's start destination (Welcome), so "back" returns to it.
+                navController.navigate(NavDeepLinkRequest.Builder
+                        .fromUri(Uri.parse(start.getResumeDeepLink())).build());
+            } else {
+                navigateClearingBackStack(start.getResumeDeepLink());
+            }
         }
     }
 

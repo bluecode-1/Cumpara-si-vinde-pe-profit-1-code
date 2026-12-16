@@ -10,6 +10,7 @@ import ro.profitnet.app.core.common.Result;
 import ro.profitnet.app.core.model.Consent;
 import ro.profitnet.app.core.model.ConsentPurpose;
 import ro.profitnet.app.feature.onboarding.domain.model.ConsentSelection;
+import ro.profitnet.app.feature.onboarding.domain.model.LegalDocuments;
 import ro.profitnet.app.feature.onboarding.domain.model.OnboardingStep;
 
 /**
@@ -18,17 +19,16 @@ import ro.profitnet.app.feature.onboarding.domain.model.OnboardingStep;
  */
 public class SaveConsentsUseCase {
 
-    /** Version of the Terms / Privacy policy the user is agreeing to. */
-    public static final String POLICY_VERSION = "2026-11";
-
     private final ProfileRepository profileRepository;
     private final OnboardingProgressRepository progressRepository;
+    private final LegalDocuments legalDocuments;
 
     @Inject
     public SaveConsentsUseCase(ProfileRepository profileRepository,
-            OnboardingProgressRepository progressRepository) {
+            OnboardingProgressRepository progressRepository, LegalDocuments legalDocuments) {
         this.profileRepository = profileRepository;
         this.progressRepository = progressRepository;
+        this.legalDocuments = legalDocuments;
     }
 
     public Result<Void> execute(ConsentSelection selection) {
@@ -48,7 +48,8 @@ public class SaveConsentsUseCase {
         return result;
     }
 
-    private static Consent decision(ConsentPurpose purpose, boolean granted) {
-        return Consent.decision(purpose, granted, POLICY_VERSION);
+    private Consent decision(ConsentPurpose purpose, boolean granted) {
+        // The version of the Terms / Privacy policy the user is agreeing to.
+        return Consent.decision(purpose, granted, legalDocuments.getPolicyVersion());
     }
 }

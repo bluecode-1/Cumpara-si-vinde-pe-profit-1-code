@@ -239,8 +239,11 @@ public class FixtureContractTest {
 
         assertEquals("RATE_LIMITED", dto.code);
         assertEquals(Integer.valueOf(429), dto.status);
-        assertEquals(new AppError(AppError.CODE_RATE_LIMITED, 429),
-                new ProblemJsonParser(gson).parse(429, json));
+        assertEquals(Integer.valueOf(60), dto.retryAfterSeconds);
+        AppError error = new ProblemJsonParser(gson).parse(429, json);
+        assertEquals(AppError.CODE_RATE_LIMITED, error.getCode());
+        assertEquals(429, error.getHttpStatus());
+        assertEquals(60, error.getRetryAfterSeconds());
     }
 
     private <T> T decode(String fileName, Class<T> type) throws IOException {

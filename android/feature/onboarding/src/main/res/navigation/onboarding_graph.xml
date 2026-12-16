@@ -23,6 +23,8 @@
         android:id="@+id/phoneFragment"
         android:name="ro.profitnet.app.feature.onboarding.ui.phone.PhoneFragment"
         tools:layout="@layout/fragment_phone">
+        <!-- Resume without a session: the saved number is prefilled, Welcome stays beneath. -->
+        <deepLink app:uri="profitnet://onboarding/phone" />
         <action
             android:id="@+id/action_phone_to_code"
             app:destination="@id/codeFragment" />

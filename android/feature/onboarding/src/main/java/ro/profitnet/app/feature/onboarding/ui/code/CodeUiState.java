@@ -15,14 +15,22 @@ public final class CodeUiState {
     @StringRes
     private final Integer errorMessage;
     private final int secondsUntilResend;
+    private final boolean codeComplete;
 
     public CodeUiState(String phone, boolean verifying, boolean resending,
             @Nullable @StringRes Integer errorMessage, int secondsUntilResend) {
+        this(phone, verifying, resending, errorMessage, secondsUntilResend, false);
+    }
+
+    public CodeUiState(String phone, boolean verifying, boolean resending,
+            @Nullable @StringRes Integer errorMessage, int secondsUntilResend,
+            boolean codeComplete) {
         this.phone = Objects.requireNonNull(phone, "phone");
         this.verifying = verifying;
         this.resending = resending;
         this.errorMessage = errorMessage;
         this.secondsUntilResend = Math.max(0, secondsUntilResend);
+        this.codeComplete = codeComplete;
     }
 
     /** Phone number in E.164 the code was sent to. */
@@ -57,20 +65,38 @@ public final class CodeUiState {
         return secondsUntilResend == 0 && !isBusy();
     }
 
+    /** Whether the field holds six digits. */
+    public boolean isCodeComplete() {
+        return codeComplete;
+    }
+
+    /** The Continue button (and the keyboard's Done action) submit the code. */
+    public boolean canSubmit() {
+        return codeComplete && !isBusy();
+    }
+
     CodeUiState withVerifying(boolean value) {
-        return new CodeUiState(phone, value, resending, errorMessage, secondsUntilResend);
+        return new CodeUiState(phone, value, resending, errorMessage, secondsUntilResend,
+                codeComplete);
     }
 
     CodeUiState withResending(boolean value) {
-        return new CodeUiState(phone, verifying, value, errorMessage, secondsUntilResend);
+        return new CodeUiState(phone, verifying, value, errorMessage, secondsUntilResend,
+                codeComplete);
     }
 
     CodeUiState withErrorMessage(@Nullable @StringRes Integer value) {
-        return new CodeUiState(phone, verifying, resending, value, secondsUntilResend);
+        return new CodeUiState(phone, verifying, resending, value, secondsUntilResend,
+                codeComplete);
     }
 
     CodeUiState withSecondsUntilResend(int value) {
-        return new CodeUiState(phone, verifying, resending, errorMessage, value);
+        return new CodeUiState(phone, verifying, resending, errorMessage, value, codeComplete);
+    }
+
+    CodeUiState withCodeComplete(boolean value) {
+        return new CodeUiState(phone, verifying, resending, errorMessage, secondsUntilResend,
+                value);
     }
 
     @Override
@@ -84,12 +110,22 @@ public final class CodeUiState {
         CodeUiState other = (CodeUiState) o;
         return verifying == other.verifying && resending == other.resending
                 && secondsUntilResend == other.secondsUntilResend
+                && codeComplete == other.codeComplete
                 && phone.equals(other.phone)
                 && Objects.equals(errorMessage, other.errorMessage);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(phone, verifying, resending, errorMessage, secondsUntilResend);
+        return Objects.hash(phone, verifying, resending, errorMessage, secondsUntilResend,
+                codeComplete);
+    }
+
+    /** No phone number: state objects can end up in logs. */
+    @Override
+    public String toString() {
+        return "CodeUiState{verifying=" + verifying + ", resending=" + resending
+                + ", errorMessage=" + errorMessage + ", secondsUntilResend="
+                + secondsUntilResend + ", codeComplete=" + codeComplete + '}';
     }
 }

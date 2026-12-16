@@ -33,6 +33,7 @@ import ro.profitnet.app.core.model.TokenPair;
 import ro.profitnet.app.core.model.User;
 import ro.profitnet.app.feature.onboarding.domain.model.Cities;
 import ro.profitnet.app.feature.onboarding.domain.model.ConsentSelection;
+import ro.profitnet.app.feature.onboarding.domain.model.LegalDocuments;
 import ro.profitnet.app.feature.onboarding.domain.model.OnboardingProgress;
 import ro.profitnet.app.feature.onboarding.domain.model.OnboardingStep;
 import ro.profitnet.app.feature.onboarding.domain.model.OtpRequest;
@@ -55,6 +56,10 @@ public class OnboardingUseCasesTest {
     }
 
     private static final User USER = User.builder("user-1").build();
+    /** As configured by default in feature/onboarding/build.gradle. */
+    private static final LegalDocuments LEGAL = new LegalDocuments(
+            "https://profitnet.example/legal/terms", "https://profitnet.example/legal/privacy",
+            "2026-11");
 
     private final AuthRepository authRepository = mock(AuthRepository.class);
     private final ProfileRepository profileRepository = mock(ProfileRepository.class);
@@ -113,6 +118,31 @@ public class OnboardingUseCasesTest {
     }
 
     @Test
+    public void verifiedCodeRemovesThePhoneNumberFromLocalStorage() {
+        progress.progress = OnboardingProgress.initial().withPhone("+40712345678")
+                .withStep(OnboardingStep.CODE);
+        when(authRepository.verifyOtp("c1", "123456")).thenReturn(Result.success(
+                new AuthSession(new TokenPair("a", "r", 900), USER, true)));
+
+        new VerifyOtpUseCase(authRepository, progress).execute("c1", "123456");
+
+        assertEquals(null, progress.progress.getPhone());
+    }
+
+    @Test
+    public void policyVersionComesFromTheConfiguration() {
+        when(profileRepository.saveConsents(anyList())).thenReturn(Result.success(null));
+        LegalDocuments other = new LegalDocuments("https://a.test/t", "https://a.test/p",
+                "2027-01");
+
+        new SaveConsentsUseCase(profileRepository, progress, other)
+                .execute(ConsentSelection.none().withTerms(true).withPrivacy(true));
+
+        verify(profileRepository).saveConsents(org.mockito.ArgumentMatchers.argThat(list ->
+                list.stream().allMatch(c -> "2027-01".equals(c.getPolicyVersion()))));
+    }
+
+    @Test
     public void verifiedReturningUserIsCompleted() {
         User onboarded = User.builder("user-1").displayName("Ioana").onboardingCompleted(true)
                 .build();
@@ -130,16 +160,21 @@ public class OnboardingUseCasesTest {
         when(authRepository.verifyOtp(anyString(), anyString())).thenReturn(
                 Result.failure(new AppError(AppError.CODE_OTP_INVALID, 422)));
 
+        progress.progress = OnboardingProgress.initial().withPhone("+40712345678")
+                .withStep(OnboardingStep.CODE);
+
         new VerifyOtpUseCase(authRepository, progress).execute("c1", "000000");
 
-        assertEquals(OnboardingProgress.initial(), progress.progress);
+        // Unchanged: the number is still needed to try again or resend.
+        assertEquals("+40712345678", progress.progress.getPhone());
+        assertEquals(OnboardingStep.CODE, progress.progress.getStep());
     }
 
     // ----- consents -----
 
     @Test
     public void consentsNeedBothRequiredOnes() {
-        SaveConsentsUseCase useCase = new SaveConsentsUseCase(profileRepository, progress);
+        SaveConsentsUseCase useCase = new SaveConsentsUseCase(profileRepository, progress, LEGAL);
 
         Result<Void> result = useCase.execute(ConsentSelection.none().withTerms(true));
 
@@ -155,7 +190,7 @@ public class OnboardingUseCasesTest {
                 .withAnalytics(true);
 
         Result<Void> result =
-                new SaveConsentsUseCase(profileRepository, progress).execute(selection);
+                new SaveConsentsUseCase(profileRepository, progress, LEGAL).execute(selection);
 
         assertTrue(result.isSuccess());
         ArgumentCaptor<List<Consent>> captor = ArgumentCaptor.forClass(List.class);
@@ -195,7 +230,7 @@ public class OnboardingUseCasesTest {
         when(profileRepository.updateHomeLocation(any())).thenReturn(Result.success(USER));
 
         Result<Void> result = new SaveHomeLocationUseCase(profileRepository, locationProvider,
-                progress).fromDeviceLocation();
+                progress, LEGAL).fromDeviceLocation();
 
         assertTrue(result.isSuccess());
         InOrder order = inOrder(profileRepository);
@@ -211,7 +246,7 @@ public class OnboardingUseCasesTest {
                 Result.failure(AppError.local(OnboardingErrors.LOCATION_UNAVAILABLE)));
 
         Result<Void> result = new SaveHomeLocationUseCase(profileRepository, locationProvider,
-                progress).fromDeviceLocation();
+                progress, LEGAL).fromDeviceLocation();
 
         assertEquals(OnboardingErrors.LOCATION_UNAVAILABLE, result.getError().getCode());
         verifyNoInteractions(profileRepository);
@@ -222,7 +257,7 @@ public class OnboardingUseCasesTest {
         when(profileRepository.updateHomeLocation(any())).thenReturn(Result.success(USER));
 
         Result<Void> result = new SaveHomeLocationUseCase(profileRepository, locationProvider,
-                progress).fromCity(Cities.ALL.get(1));
+                progress, LEGAL).fromCity(Cities.ALL.get(1));
 
         assertTrue(result.isSuccess());
         verify(profileRepository).updateHomeLocation(new GeoPoint(46.77, 23.6));

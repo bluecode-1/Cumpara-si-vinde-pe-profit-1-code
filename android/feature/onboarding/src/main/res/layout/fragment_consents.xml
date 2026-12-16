@@ -28,6 +28,14 @@
             android:text="@string/consent_terms"
             android:textAppearance="?attr/textAppearanceBodyLarge" />
 
+        <!-- Opens the document in the browser (spec 7.6). -->
+        <Button
+            android:id="@+id/termsLink"
+            style="@style/Widget.ProfitNet.Button.Text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/consent_terms_link" />
+
         <com.google.android.material.checkbox.MaterialCheckBox
             android:id="@+id/privacyCheck"
             android:layout_width="match_parent"
@@ -36,6 +44,13 @@
             android:minHeight="@dimen/min_touch_target"
             android:text="@string/consent_privacy"
             android:textAppearance="?attr/textAppearanceBodyLarge" />
+
+        <Button
+            android:id="@+id/privacyLink"
+            style="@style/Widget.ProfitNet.Button.Text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/consent_privacy_link" />
 
         <TextView
             android:layout_width="match_parent"

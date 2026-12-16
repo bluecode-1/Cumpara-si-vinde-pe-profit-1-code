@@ -75,7 +75,7 @@ public class PhoneFragment extends Fragment {
 
     private void render(PhoneUiState state) {
         binding.progress.setVisibility(state.isLoading() ? View.VISIBLE : View.INVISIBLE);
-        binding.submitButton.setEnabled(!state.isLoading());
+        binding.submitButton.setEnabled(state.canSubmit());
         binding.phoneInput.setEnabled(!state.isLoading());
         // TextInputLayout announces its error to accessibility services.
         binding.phoneLayout.setError(

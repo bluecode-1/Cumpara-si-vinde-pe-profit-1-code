@@ -11,6 +11,7 @@ import ro.profitnet.app.core.model.ConsentPurpose;
 import ro.profitnet.app.core.model.GeoPoint;
 import ro.profitnet.app.core.model.User;
 import ro.profitnet.app.feature.onboarding.domain.model.City;
+import ro.profitnet.app.feature.onboarding.domain.model.LegalDocuments;
 import ro.profitnet.app.feature.onboarding.domain.model.OnboardingStep;
 
 /**
@@ -23,14 +24,16 @@ public class SaveHomeLocationUseCase {
     private final ProfileRepository profileRepository;
     private final DeviceLocationProvider locationProvider;
     private final OnboardingProgressRepository progressRepository;
+    private final LegalDocuments legalDocuments;
 
     @Inject
     public SaveHomeLocationUseCase(ProfileRepository profileRepository,
             DeviceLocationProvider locationProvider,
-            OnboardingProgressRepository progressRepository) {
+            OnboardingProgressRepository progressRepository, LegalDocuments legalDocuments) {
         this.profileRepository = profileRepository;
         this.locationProvider = locationProvider;
         this.progressRepository = progressRepository;
+        this.legalDocuments = legalDocuments;
     }
 
     /** Call only after the location permission was granted. */
@@ -42,7 +45,7 @@ public class SaveHomeLocationUseCase {
         // Record the consent before any location-derived data is sent.
         Result<Void> consent = profileRepository.saveConsents(Collections.singletonList(
                 Consent.decision(ConsentPurpose.LOCATION, true,
-                        SaveConsentsUseCase.POLICY_VERSION)));
+                        legalDocuments.getPolicyVersion())));
         if (consent.isFailure()) {
             return consent;
         }

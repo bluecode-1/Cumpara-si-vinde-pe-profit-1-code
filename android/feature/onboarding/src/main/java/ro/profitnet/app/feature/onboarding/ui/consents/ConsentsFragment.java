@@ -17,9 +17,11 @@ import dagger.hilt.android.AndroidEntryPoint;
 import ro.profitnet.app.core.model.ConsentPurpose;
 import ro.profitnet.app.feature.onboarding.databinding.FragmentConsentsBinding;
 import ro.profitnet.app.feature.onboarding.domain.model.ConsentSelection;
+import ro.profitnet.app.feature.onboarding.ui.ExternalScreens;
 
 /**
- * Step 4: Terms and Privacy (required) and three optional consents, all unticked by default.
+ * Step 4: Terms and Privacy (required, each with a link that opens the document in the
+ * browser) and three optional consents, all unticked by default.
  */
 @AndroidEntryPoint
 public class ConsentsFragment extends Fragment {
@@ -46,6 +48,10 @@ public class ConsentsFragment extends Fragment {
         bind(binding.marketingCheck, ConsentPurpose.MARKETING);
         bind(binding.analyticsCheck, ConsentPurpose.ANALYTICS);
         bind(binding.aiCheck, ConsentPurpose.AI_PHOTO_PROCESSING);
+        binding.termsLink.setOnClickListener(
+                v -> ExternalScreens.openInBrowser(requireContext(), viewModel.getTermsUrl()));
+        binding.privacyLink.setOnClickListener(
+                v -> ExternalScreens.openInBrowser(requireContext(), viewModel.getPrivacyUrl()));
         binding.continueButton.setOnClickListener(v -> viewModel.onContinue());
 
         viewModel.getState().observe(getViewLifecycleOwner(), this::render);

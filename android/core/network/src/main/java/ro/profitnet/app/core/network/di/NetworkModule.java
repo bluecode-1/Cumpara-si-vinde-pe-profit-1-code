@@ -16,13 +16,17 @@ import okhttp3.Interceptor;
 import okhttp3.OkHttpClient;
 import retrofit2.Retrofit;
 import retrofit2.converter.gson.GsonConverterFactory;
+import ro.profitnet.app.core.common.Clock;
+import ro.profitnet.app.core.common.diagnostics.AppLogger;
 import ro.profitnet.app.core.network.ApiCaller;
 import ro.profitnet.app.core.network.AuthInterceptor;
 import ro.profitnet.app.core.network.BuildConfig;
 import ro.profitnet.app.core.network.CertificatePinnerFactory;
+import ro.profitnet.app.core.network.IdempotencyKeyInterceptor;
 import ro.profitnet.app.core.network.LanguageInterceptor;
 import ro.profitnet.app.core.network.ProblemJsonParser;
 import ro.profitnet.app.core.network.TokenAuthenticator;
+import ro.profitnet.app.core.network.TokenRefresher;
 import ro.profitnet.app.core.network.api.AuthApi;
 import ro.profitnet.app.core.network.api.CatalogApi;
 import ro.profitnet.app.core.network.api.MeApi;
@@ -51,7 +55,10 @@ public final class NetworkModule {
                 BuildConfig.API_BASE_URL, BuildConfig.CERTIFICATE_PINS);
     }
 
-    /** Base client: timeouts, pinning, language header and (debug only) the fake API. */
+    /**
+     * Base client: timeouts, pinning, the {@code Accept-Language} and {@code Idempotency-Key}
+     * headers and (debug only) the fake API.
+     */
     @Provides
     @Singleton
     @RefreshClient
@@ -62,7 +69,8 @@ public final class NetworkModule {
                 .readTimeout(READ_WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 .writeTimeout(READ_WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 .certificatePinner(certificatePinner)
-                .addInterceptor(new LanguageInterceptor());
+                .addInterceptor(new LanguageInterceptor())
+                .addInterceptor(new IdempotencyKeyInterceptor());
         for (Interceptor interceptor : demoInterceptors) {
             builder.addInterceptor(interceptor);
         }
@@ -76,16 +84,31 @@ public final class NetworkModule {
         return buildRetrofit(client, gson).create(AuthApi.class);
     }
 
+    @Provides
+    @Singleton
+    static ProblemJsonParser provideProblemJsonParser(Gson gson) {
+        return new ProblemJsonParser(gson);
+    }
+
+    /** The one place tokens are refreshed, shared by the interceptor and the authenticator. */
+    @Provides
+    @Singleton
+    static TokenRefresher provideTokenRefresher(SessionManager sessionManager,
+            @RefreshClient AuthApi refreshApi, ProblemJsonParser problemJsonParser, Clock clock,
+            AppLogger logger) {
+        return new TokenRefresher(sessionManager, refreshApi, problemJsonParser, clock, logger);
+    }
+
     /** Main client: shares the pool of the base client and adds authentication. */
     @Provides
     @Singleton
     static OkHttpClient provideOkHttpClient(@RefreshClient OkHttpClient baseClient,
-            SessionManager sessionManager, @RefreshClient AuthApi refreshApi) {
+            SessionManager sessionManager, TokenRefresher tokenRefresher, AppLogger logger) {
         OkHttpClient.Builder builder = baseClient.newBuilder();
         // The auth interceptor must run before the fake API so that the fake sees the token.
-        builder.interceptors().add(0, new AuthInterceptor(sessionManager));
+        builder.interceptors().add(0, new AuthInterceptor(sessionManager, tokenRefresher));
         return builder
-                .authenticator(new TokenAuthenticator(sessionManager, refreshApi))
+                .authenticator(new TokenAuthenticator(sessionManager, tokenRefresher, logger))
                 .build();
     }
 
@@ -115,8 +138,8 @@ public final class NetworkModule {
 
     @Provides
     @Singleton
-    static ApiCaller provideApiCaller(Gson gson) {
-        return new ApiCaller(new ProblemJsonParser(gson));
+    static ApiCaller provideApiCaller(ProblemJsonParser problemJsonParser, AppLogger logger) {
+        return new ApiCaller(problemJsonParser, logger);
     }
 
     private static Retrofit buildRetrofit(OkHttpClient client, Gson gson) {

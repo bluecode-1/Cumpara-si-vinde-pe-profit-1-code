@@ -54,9 +54,18 @@ public class LocationViewModel extends ViewModel {
 
     /** Result of the location permission request (or of the check, if already granted). */
     public void onPermissionResult(boolean granted) {
+        onPermissionResult(granted, false);
+    }
+
+    /**
+     * @param permanentlyDenied the system will not ask again; only the app's settings can
+     *                          grant the permission now.
+     */
+    public void onPermissionResult(boolean granted, boolean permanentlyDenied) {
         if (!granted) {
             // Not a dead end: the user can still pick a city.
-            state.setValue(new LocationUiState(false, R.string.location_denied));
+            state.setValue(new LocationUiState(false, R.string.location_denied,
+                    permanentlyDenied));
             return;
         }
         run(saveHomeLocation::fromDeviceLocation);

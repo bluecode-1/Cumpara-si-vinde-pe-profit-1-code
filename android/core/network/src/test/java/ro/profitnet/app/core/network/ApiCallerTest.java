@@ -110,6 +110,38 @@ public class ApiCallerTest {
     }
 
     @Test
+    public void readTimeoutIsTimeoutError() {
+        Retrofit slowRetrofit = new Retrofit.Builder()
+                .baseUrl(server.url("/v1/"))
+                .client(new okhttp3.OkHttpClient.Builder()
+                        .readTimeout(200, java.util.concurrent.TimeUnit.MILLISECONDS)
+                        .build())
+                .addConverterFactory(GsonConverterFactory.create(new Gson()))
+                .build();
+        server.enqueue(new MockResponse().setResponseCode(202)
+                .setBody("{}")
+                .setHeadersDelay(2, java.util.concurrent.TimeUnit.SECONDS));
+
+        Result<OtpChallengeDto> result = apiCaller.execute(slowRetrofit.create(AuthApi.class)
+                .requestOtp(new OtpRequestDto("+40712345678")));
+
+        assertEquals(AppError.timeout(), result.getError());
+    }
+
+    @Test
+    public void retryAfterHeaderOf429IsKept() {
+        server.enqueue(new MockResponse().setResponseCode(429)
+                .setHeader("Retry-After", "120")
+                .setHeader("Content-Type", "application/problem+json")
+                .setBody("{\"status\":429,\"code\":\"RATE_LIMITED\",\"retryAfterSeconds\":30}"));
+
+        Result<OtpChallengeDto> result =
+                apiCaller.execute(authApi.requestOtp(new OtpRequestDto("+40712345678")));
+
+        assertEquals(120, result.getError().getRetryAfterSeconds());
+    }
+
+    @Test
     public void malformedSuccessBodyIsUnknownError() {
         server.enqueue(new MockResponse().setResponseCode(200).setBody("{not json"));
 

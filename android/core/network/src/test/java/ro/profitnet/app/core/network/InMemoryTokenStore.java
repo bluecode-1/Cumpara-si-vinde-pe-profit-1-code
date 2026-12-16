@@ -1,32 +1,25 @@
 package ro.profitnet.app.core.network;
 
+import ro.profitnet.app.core.security.StoredSession;
 import ro.profitnet.app.core.security.TokenStore;
 
 /** Thread-safe in-memory {@link TokenStore} for JVM tests. */
 public final class InMemoryTokenStore implements TokenStore {
 
-    private String accessToken;
-    private String refreshToken;
+    private StoredSession session;
 
     @Override
-    public synchronized String getAccessToken() {
-        return accessToken;
+    public synchronized StoredSession load() {
+        return session;
     }
 
     @Override
-    public synchronized String getRefreshToken() {
-        return refreshToken;
-    }
-
-    @Override
-    public synchronized void save(String newAccessToken, String newRefreshToken) {
-        accessToken = newAccessToken;
-        refreshToken = newRefreshToken;
+    public synchronized void save(StoredSession newSession) {
+        session = newSession;
     }
 
     @Override
     public synchronized void clear() {
-        accessToken = null;
-        refreshToken = null;
+        session = null;
     }
 }

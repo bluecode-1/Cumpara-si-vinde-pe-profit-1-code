@@ -56,7 +56,7 @@ public final class AuthRepositoryImpl implements AuthRepository {
             return Result.failure(AppError.unknown(AppError.NO_HTTP_STATUS));
         }
         sessionManager.saveTokens(session.getTokens().getAccessToken(),
-                session.getTokens().getRefreshToken());
+                session.getTokens().getRefreshToken(), session.getTokens().getExpiresInSeconds());
         return Result.success(session);
     }
 }

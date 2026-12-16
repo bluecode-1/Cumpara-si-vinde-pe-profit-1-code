@@ -26,6 +26,8 @@
     <string name="consent_ai">I allow automatic analysis of photos for title and category suggestions</string>
     <string name="consents_required_hint">The first two are required to use the app.</string>
     <string name="consents_optional_header">Optional</string>
+    <string name="consent_terms_link">Read the Terms and Conditions</string>
+    <string name="consent_privacy_link">Read the Privacy Policy</string>
 
     <string name="name_title">What should we call you?</string>
     <string name="name_subtitle">Your name appears on your profile and in conversations.</string>
@@ -37,7 +39,7 @@
     <string name="location_use_mine">Use my location</string>
     <string name="location_pick_city">I will pick the city</string>
     <string name="location_denied">We do not have access to your location. You can pick your city from the list.</string>
-    <string name="location_unavailable">We could not find where you are. You can pick your city from the list.</string>
+    <string name="location_unavailable">We could not get your location. You can pick your city from the list.</string>
 
     <string name="interests_title">What are you interested in?</string>
     <string name="interests_subtitle">Pick a few categories. You can change them anytime.</string>

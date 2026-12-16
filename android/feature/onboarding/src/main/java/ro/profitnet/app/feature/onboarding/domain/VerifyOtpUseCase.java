@@ -41,7 +41,10 @@ public class VerifyOtpUseCase {
         Result<AuthSession> result = authRepository.verifyOtp(challengeId, code);
         if (result.isSuccess()) {
             User user = result.getValue().getUser();
+            // The phone number was only kept to prefill the phone screen: once the code is
+            // verified it is no longer needed and is removed from local storage.
             progressRepository.save(progressRepository.load()
+                    .withPhone(null)
                     .withDisplayName(user.getDisplayName())
                     .withStep(user.isOnboardingCompleted()
                             ? OnboardingStep.COMPLETED

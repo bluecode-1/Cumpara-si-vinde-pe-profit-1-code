@@ -9,36 +9,43 @@ import okhttp3.Authenticator;
 import okhttp3.Request;
 import okhttp3.Response;
 import okhttp3.Route;
-import ro.profitnet.app.core.network.api.AuthApi;
-import ro.profitnet.app.core.network.dto.RefreshRequestDto;
-import ro.profitnet.app.core.network.dto.TokenPairDto;
+import ro.profitnet.app.core.common.AppError;
+import ro.profitnet.app.core.common.diagnostics.AppLogger;
 import ro.profitnet.app.core.security.SessionManager;
 
 /**
  * Handles 401 responses: refreshes the token pair once, serialized across concurrent requests
- * (single flight), then repeats the failed request once with the new access token.
+ * (single flight, see {@link TokenRefresher}), then repeats the failed request once with the
+ * new access token.
  *
  * <ul>
  *   <li>If another request already refreshed while this one waited, the new token is reused
  *       without a second refresh call.</li>
- *   <li>If the server rejects the refresh token, the session is cleared and listeners are told
- *       (the UI goes back to the welcome screen).</li>
- *   <li>If the refresh call fails for connectivity reasons, the {@link IOException} is passed on
- *       and the session is kept: being offline must not sign the user out.</li>
+ *   <li>If the server rejects the refresh token (400, 401 or 403), the session is cleared and
+ *       listeners are told (the UI goes back to the welcome screen).</li>
+ *   <li>If the refresh fails for any other reason (5xx, 429, unreadable response), the session
+ *       is kept and the request fails with a {@link RefreshUnavailableException} carrying the
+ *       matching error.</li>
+ *   <li>If the refresh call fails for connectivity reasons, the {@link IOException} is passed
+ *       on and the session is kept: being offline must not sign the user out.</li>
+ *   <li>If the repeated request is rejected with 401 again, the session is cleared: a token
+ *       the server has just issued and does not accept cannot be recovered from.</li>
  * </ul>
- *
- * <p>The {@link AuthApi} given here must be backed by a client <em>without</em> this
- * authenticator, otherwise a failing refresh would recurse.
  */
 public final class TokenAuthenticator implements Authenticator {
 
-    private final SessionManager sessionManager;
-    private final AuthApi refreshApi;
-    private final Object refreshLock = new Object();
+    private static final String TAG = "TokenAuthenticator";
+    private static final int HTTP_UNAUTHORIZED = 401;
 
-    public TokenAuthenticator(SessionManager sessionManager, AuthApi refreshApi) {
+    private final SessionManager sessionManager;
+    private final TokenRefresher tokenRefresher;
+    private final AppLogger logger;
+
+    public TokenAuthenticator(SessionManager sessionManager, TokenRefresher tokenRefresher,
+            AppLogger logger) {
         this.sessionManager = sessionManager;
-        this.refreshApi = refreshApi;
+        this.tokenRefresher = tokenRefresher;
+        this.logger = logger;
     }
 
     @Nullable
@@ -51,55 +58,41 @@ public final class TokenAuthenticator implements Authenticator {
             // A public endpoint answered 401: there is nothing to refresh.
             return null;
         }
+        String failedToken = failedHeader.substring(AuthInterceptor.BEARER_PREFIX.length());
         if (attemptCount(response) > 1) {
-            // The request was already repeated once with a fresh token: give up.
+            // The request was already repeated once with a fresh token and was rejected again.
+            if (sessionManager.expireIfAccessToken(failedToken)) {
+                logger.warn(TAG, failedRequest.method() + ' ' + failedRequest.url().encodedPath()
+                        + ": 401 again after a refresh; session cleared");
+            }
             return null;
         }
-        String failedToken = failedHeader.substring(AuthInterceptor.BEARER_PREFIX.length());
 
-        synchronized (refreshLock) {
-            String currentToken = sessionManager.getAccessToken();
-            if (currentToken != null && !currentToken.equals(failedToken)) {
-                // Another request refreshed the session while this one was waiting.
-                return withToken(failedRequest, currentToken);
-            }
-            String refreshToken = sessionManager.getRefreshToken();
-            if (refreshToken == null) {
-                // The session is already gone (sign-out or an earlier failed refresh).
+        TokenRefresher.Outcome outcome = tokenRefresher.refreshAfterUnauthorized(failedToken);
+        switch (outcome.getStatus()) {
+            case REFRESHED:
+                return failedRequest.newBuilder()
+                        .header(AuthInterceptor.AUTHORIZATION,
+                                AuthInterceptor.BEARER_PREFIX + outcome.getAccessToken())
+                        .build();
+            case TRANSIENT_FAILURE:
+                AppError error = outcome.getError();
+                throw new RefreshUnavailableException(
+                        error == null ? AppError.unknown(AppError.NO_HTTP_STATUS) : error);
+            default:
+                // No session any more (rejected refresh or sign-out): the 401 stands.
                 return null;
-            }
-
-            retrofit2.Response<TokenPairDto> refreshResponse;
-            try {
-                refreshResponse = refreshApi.refresh(new RefreshRequestDto(refreshToken)).execute();
-            } catch (RuntimeException e) {
-                // Unreadable refresh response: treat it as a rejected refresh.
-                sessionManager.expire();
-                return null;
-            }
-            TokenPairDto tokens = refreshResponse.body();
-            if (!refreshResponse.isSuccessful() || tokens == null
-                    || tokens.accessToken == null || tokens.refreshToken == null) {
-                sessionManager.expire();
-                return null;
-            }
-            sessionManager.saveTokens(tokens.accessToken, tokens.refreshToken);
-            return withToken(failedRequest, tokens.accessToken);
         }
     }
 
-    private static Request withToken(Request request, String accessToken) {
-        return request.newBuilder()
-                .header(AuthInterceptor.AUTHORIZATION, AuthInterceptor.BEARER_PREFIX + accessToken)
-                .build();
-    }
-
-    /** Number of responses received for this call so far, including the current one. */
+    /** Number of 401 responses received for this call so far, including the current one. */
     private static int attemptCount(Response response) {
         int count = 1;
         Response prior = response.priorResponse();
         while (prior != null) {
-            count++;
+            if (prior.code() == HTTP_UNAUTHORIZED) {
+                count++;
+            }
             prior = prior.priorResponse();
         }
         return count;

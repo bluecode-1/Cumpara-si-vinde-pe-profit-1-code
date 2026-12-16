@@ -25,7 +25,10 @@ public final class OnboardingProgressEntity {
     @ColumnInfo(name = "step")
     public final String step;
 
-    /** Phone number in E.164, kept to prefill the phone screen. */
+    /**
+     * Phone number in E.164, kept only until the code is verified, to reopen the phone screen
+     * prefilled if the app is closed before that (at most 24 hours).
+     */
     @Nullable
     @ColumnInfo(name = "phone")
     public final String phone;
@@ -35,6 +38,7 @@ public final class OnboardingProgressEntity {
     @ColumnInfo(name = "display_name")
     public final String displayName;
 
+    /** When the row was last written (epoch milliseconds); used to expire abandoned rows. */
     @ColumnInfo(name = "updated_at")
     public final long updatedAtMillis;
 

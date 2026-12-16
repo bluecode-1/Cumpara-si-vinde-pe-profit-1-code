@@ -46,6 +46,15 @@
                 android:textAppearance="?attr/textAppearanceTitleLarge" />
         </com.google.android.material.textfield.TextInputLayout>
 
+        <!-- Submits the code again after a network or rate-limit error (spec 7.4). -->
+        <Button
+            android:id="@+id/continueButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/spacing_sm"
+            android:enabled="false"
+            android:text="@string/action_continue" />
+
         <TextView
             android:id="@+id/resendCountdown"
             android:layout_width="match_parent"

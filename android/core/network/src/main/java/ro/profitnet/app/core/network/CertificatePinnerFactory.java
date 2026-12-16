@@ -9,9 +9,12 @@ import okhttp3.HttpUrl;
  * Builds the OkHttp {@link CertificatePinner} from configuration.
  *
  * <p>Pins come from {@code BuildConfig.CERTIFICATE_PINS}: a comma-separated list of
- * {@code sha256/<base64>} values for the API host (always configure at least one backup pin).
- * While the list is empty — the production domain does not exist yet — pinning is disabled and
- * the platform's default trust evaluation applies.
+ * {@code sha256/<base64 of the SHA-256 of the SubjectPublicKeyInfo>} values for the API host,
+ * the format shared by the three clients (docs/06-flux-onboarding.md, 7.9). While the list is
+ * empty — the production domain does not exist yet — pinning is disabled and the platform's
+ * default trust evaluation applies; that is only possible in debug builds, because a release
+ * artifact needs at least two pins (primary and backup, checked by
+ * {@code :app:verifyReleaseConfig}).
  */
 public final class CertificatePinnerFactory {
 

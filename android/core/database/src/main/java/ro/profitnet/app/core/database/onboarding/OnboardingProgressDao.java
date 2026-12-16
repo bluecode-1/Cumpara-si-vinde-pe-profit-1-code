@@ -19,4 +19,12 @@ public interface OnboardingProgressDao {
 
     @Query("DELETE FROM onboarding_progress")
     void clear();
+
+    /**
+     * Deletes progress last written before {@code cutoffMillis} (epoch milliseconds).
+     *
+     * @return the number of rows deleted.
+     */
+    @Query("DELETE FROM onboarding_progress WHERE updated_at < :cutoffMillis")
+    int deleteUpdatedBefore(long cutoffMillis);
 }

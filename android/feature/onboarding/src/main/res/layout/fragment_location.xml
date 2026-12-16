@@ -60,5 +60,15 @@
             android:layout_marginTop="@dimen/spacing_sm"
             android:text="@string/location_pick_city" />
 
+        <!-- Shown after a permanent refusal of the permission (spec 7.7). -->
+        <Button
+            android:id="@+id/openSettingsButton"
+            style="@style/Widget.ProfitNet.Button.Text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/spacing_xs"
+            android:text="@string/action_open_settings"
+            android:visibility="gone" />
+
     </LinearLayout>
 </ScrollView>

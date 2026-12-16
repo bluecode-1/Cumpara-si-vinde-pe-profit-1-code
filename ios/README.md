@@ -23,7 +23,7 @@ ios/
 │   │   └── HomeFeature/         # provisional home screen (greeting + logout)
 │   └── Tests/                   # XCTest per module
 ├── Scripts/sync-fixtures.sh     # copies api/fixtures, api/test-vectors, design/fonts and design/tokens.json into the package
-└── ci/ios.yml                   # suggested GitHub Actions workflow (move to .github/workflows/)
+(CI: .github/workflows/ios.yml at the repository root)
 ```
 
 Dependencies between modules (enforced by the compiler):

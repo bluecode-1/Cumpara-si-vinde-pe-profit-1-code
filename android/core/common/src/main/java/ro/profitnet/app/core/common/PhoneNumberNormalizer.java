@@ -5,14 +5,14 @@ import java.util.regex.Pattern;
 /**
  * Validates Romanian mobile numbers and converts them to E.164.
  *
- * <p>Accepted input, with or without spaces: {@code 07XXXXXXXX}, {@code 7XXXXXXXX} and
- * {@code +407XXXXXXXX}. The normalized form is always {@code +407XXXXXXXX}. Anything else is
- * rejected.
+ * <p>Accepted input, with or without spaces (any Unicode whitespace is removed):
+ * {@code 07XXXXXXXX}, {@code 7XXXXXXXX} and {@code +407XXXXXXXX}, ASCII digits only. The
+ * normalized form is always {@code +407XXXXXXXX}. Anything else is rejected. Shared test
+ * vectors: {@code api/test-vectors/phone_number.json}.
  */
 public final class PhoneNumberNormalizer {
 
     private static final String COUNTRY_PREFIX = "+40";
-    private static final Pattern WHITESPACE = Pattern.compile("[\\s\\u00A0]+");
     private static final Pattern ACCEPTED = Pattern.compile("^(?:\\+40|0)?(7[0-9]{8})$");
 
     private PhoneNumberNormalizer() {
@@ -26,7 +26,7 @@ public final class PhoneNumberNormalizer {
         if (input == null) {
             return null;
         }
-        String compact = WHITESPACE.matcher(input).replaceAll("");
+        String compact = UnicodeWhitespace.removeAll(input);
         java.util.regex.Matcher matcher = ACCEPTED.matcher(compact);
         if (!matcher.matches()) {
             return null;

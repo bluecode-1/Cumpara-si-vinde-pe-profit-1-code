@@ -1,3 +1,4 @@
+import ro.profitnet.buildlogic.BuildSettings
 import ro.profitnet.buildlogic.SyncApiFixturesTask
 
 plugins {
@@ -5,11 +6,14 @@ plugins {
     id 'profitnet.hilt'
 }
 
-// Overridable with -Pprofitnet.apiBaseUrl=... / -Pprofitnet.certificatePins=sha256/AAA=,sha256/BBB=
-// The production host does not exist yet, so no pins are configured and pinning stays disabled.
-def apiBaseUrl = providers.gradleProperty('profitnet.apiBaseUrl')
-        .getOrElse('https://api.profitnet.example/v1/')
-def certificatePins = providers.gradleProperty('profitnet.certificatePins').getOrElse('')
+// -Pprofitnet.apiBaseUrl=https://host/v1/ and
+// -Pprofitnet.certificatePins=sha256/<primary>,sha256/<backup> (SPKI pins, OkHttp format).
+// The production host does not exist yet, so the defaults are a placeholder host and no pins:
+// fine for debug (the fake API answers everything), refused for release artifacts by
+// :app:verifyReleaseConfig. Whatever is given must be https and well formed in every build.
+def apiBaseUrl = BuildSettings.requireApiBaseUrl(BuildSettings.apiBaseUrl(providers).get())
+def certificatePins =
+        BuildSettings.requireWellFormedPins(BuildSettings.certificatePins(providers).get())
 
 android {
     namespace 'ro.profitnet.app.core.network'

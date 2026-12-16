@@ -25,11 +25,14 @@ import dagger.hilt.android.AndroidEntryPoint;
 import ro.profitnet.app.feature.onboarding.R;
 import ro.profitnet.app.feature.onboarding.databinding.FragmentLocationBinding;
 import ro.profitnet.app.feature.onboarding.domain.model.City;
+import ro.profitnet.app.feature.onboarding.ui.ExternalScreens;
 
 /**
  * Step 6: the home area, from the device location (approximate permission, asked with the
  * explanation on screen) or from a manually picked city. Refusing the permission is not a dead
- * end: a notice points to the city list.
+ * end: a notice points to the city list and, after a permanent refusal, a button opens the
+ * app's system settings. "Location unavailable" (services off, no fix in time) has its own
+ * notice.
  */
 @AndroidEntryPoint
 public class LocationFragment extends Fragment {
@@ -39,7 +42,15 @@ public class LocationFragment extends Fragment {
 
     private final ActivityResultLauncher<String> permissionLauncher = registerForActivityResult(
             new ActivityResultContracts.RequestPermission(),
-            granted -> viewModel.onPermissionResult(Boolean.TRUE.equals(granted)));
+            granted -> {
+                boolean isGranted = Boolean.TRUE.equals(granted);
+                // After a refusal, no rationale means "don't ask again" (or a policy block):
+                // the system dialog will not be shown any more.
+                boolean permanentlyDenied = !isGranted
+                        && !shouldShowRequestPermissionRationale(
+                                Manifest.permission.ACCESS_COARSE_LOCATION);
+                viewModel.onPermissionResult(isGranted, permanentlyDenied);
+            });
 
     @Nullable
     @Override
@@ -56,6 +67,8 @@ public class LocationFragment extends Fragment {
 
         binding.useMyLocationButton.setOnClickListener(v -> useMyLocation());
         binding.pickCityButton.setOnClickListener(v -> showCityPicker());
+        binding.openSettingsButton.setOnClickListener(
+                v -> ExternalScreens.openAppSettings(requireContext()));
 
         viewModel.getState().observe(getViewLifecycleOwner(), this::render);
         viewModel.getSaved().observe(getViewLifecycleOwner(), event -> {
@@ -91,6 +104,8 @@ public class LocationFragment extends Fragment {
         binding.progress.setVisibility(state.isLoading() ? View.VISIBLE : View.INVISIBLE);
         binding.useMyLocationButton.setEnabled(!state.isLoading());
         binding.pickCityButton.setEnabled(!state.isLoading());
+        binding.openSettingsButton.setVisibility(
+                state.isOpenSettingsOffered() ? View.VISIBLE : View.GONE);
         if (state.getMessage() == null) {
             binding.message.setVisibility(View.GONE);
         } else {

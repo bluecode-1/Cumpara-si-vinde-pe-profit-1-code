@@ -9,6 +9,8 @@ import com.google.gson.Gson;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 import okhttp3.OkHttpClient;
 import retrofit2.Retrofit;
@@ -19,11 +21,16 @@ import org.junit.Test;
 
 import ro.profitnet.app.core.common.AppError;
 import ro.profitnet.app.core.common.Result;
+import ro.profitnet.app.core.common.diagnostics.AppLogger;
 import ro.profitnet.app.core.network.ApiCaller;
 import ro.profitnet.app.core.network.AuthInterceptor;
 import ro.profitnet.app.core.network.Fixtures;
+import ro.profitnet.app.core.network.IdempotencyKeyInterceptor;
 import ro.profitnet.app.core.network.InMemoryTokenStore;
+import ro.profitnet.app.core.network.LanguageInterceptor;
 import ro.profitnet.app.core.network.ProblemJsonParser;
+import ro.profitnet.app.core.network.TokenAuthenticator;
+import ro.profitnet.app.core.network.TokenRefresher;
 import ro.profitnet.app.core.network.api.AuthApi;
 import ro.profitnet.app.core.network.api.CatalogApi;
 import ro.profitnet.app.core.network.api.MeApi;
@@ -44,6 +51,7 @@ import ro.profitnet.app.core.security.SessionManager;
 /** The demo-mode rules of spec section 5, exercised through the real Retrofit interfaces. */
 public class FakeApiInterceptorTest {
 
+    private final AtomicLong now = new AtomicLong(1_700_000_000_000L);
     private SessionManager sessionManager;
     private FakeApiInterceptor fake;
     private AuthApi authApi;
@@ -53,29 +61,69 @@ public class FakeApiInterceptorTest {
 
     @Before
     public void setUp() {
-        sessionManager = new SessionManager(new InMemoryTokenStore());
+        sessionManager = new SessionManager(new InMemoryTokenStore(), now::get);
         fake = new FakeApiInterceptor(Fixtures::read, 0);
         Gson gson = new Gson();
-        OkHttpClient client = new OkHttpClient.Builder()
-                .addInterceptor(new AuthInterceptor(sessionManager))
+        ProblemJsonParser parser = new ProblemJsonParser(gson);
+        // Same wiring as NetworkModule in a debug build.
+        OkHttpClient baseClient = new OkHttpClient.Builder()
+                .addInterceptor(new LanguageInterceptor())
+                .addInterceptor(new IdempotencyKeyInterceptor())
                 .addInterceptor(fake)
                 .build();
-        Retrofit retrofit = new Retrofit.Builder()
-                // Unresolvable on purpose: the fake must answer before any network access.
-                .baseUrl("https://api.profitnet.invalid/v1/")
-                .client(client)
-                .addConverterFactory(GsonConverterFactory.create(gson))
+        TokenRefresher refresher = new TokenRefresher(sessionManager,
+                retrofit(baseClient, gson).create(AuthApi.class), parser, now::get,
+                AppLogger.NONE);
+        OkHttpClient.Builder builder = baseClient.newBuilder();
+        builder.interceptors().add(0, new AuthInterceptor(sessionManager, refresher));
+        OkHttpClient client = builder
+                .authenticator(new TokenAuthenticator(sessionManager, refresher, AppLogger.NONE))
                 .build();
+        Retrofit retrofit = retrofit(client, gson);
         authApi = retrofit.create(AuthApi.class);
         meApi = retrofit.create(MeApi.class);
         catalogApi = retrofit.create(CatalogApi.class);
         apiCaller = new ApiCaller(new ProblemJsonParser(gson));
     }
 
+    private static Retrofit retrofit(OkHttpClient client, Gson gson) {
+        return new Retrofit.Builder()
+                // Unresolvable on purpose: the fake must answer before any network access.
+                .baseUrl("https://api.profitnet.invalid/v1/")
+                .client(client)
+                .addConverterFactory(GsonConverterFactory.create(gson))
+                .build();
+    }
+
     private void signIn() {
         AuthSessionDto session = apiCaller.execute(authApi.verifyOtp(
                 new OtpVerifyRequestDto("challenge", FakeApiInterceptor.VALID_CODE))).getValue();
-        sessionManager.saveTokens(session.accessToken, session.refreshToken);
+        sessionManager.saveTokens(session.accessToken, session.refreshToken,
+                session.expiresInSeconds == null ? 0 : session.expiresInSeconds);
+    }
+
+    @Test
+    public void earlyRefreshIsAnsweredByTheFake() {
+        signIn();
+        // Within a minute of the expiry of the signed-in token.
+        now.addAndGet(TimeUnit.HOURS.toMillis(1));
+
+        Result<MeDto> me = apiCaller.execute(meApi.getMe());
+
+        assertTrue(me.isSuccess());
+        assertEquals("fixture.access.token.2", sessionManager.getAccessToken());
+    }
+
+    @Test
+    public void getMeReportsOnboardingStateForStartUpReconciliation() {
+        signIn();
+        assertEquals(Boolean.FALSE, apiCaller.execute(meApi.getMe()).getValue().onboardingCompleted);
+
+        MeUpdateDto finish = new MeUpdateDto();
+        finish.onboardingCompleted = true;
+        apiCaller.execute(meApi.updateMe(finish));
+
+        assertEquals(Boolean.TRUE, apiCaller.execute(meApi.getMe()).getValue().onboardingCompleted);
     }
 
     @Test

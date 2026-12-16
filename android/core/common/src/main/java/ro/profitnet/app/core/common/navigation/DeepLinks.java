@@ -15,7 +15,7 @@ public final class DeepLinks {
     private DeepLinks() {
     }
 
-    /** Link to a resumable onboarding step: consents, name, location or interests. */
+    /** Link to a resumable onboarding step: phone, consents, name, location or interests. */
     public static String onboardingStep(String stepPath) {
         return ONBOARDING_STEP_PREFIX + stepPath;
     }

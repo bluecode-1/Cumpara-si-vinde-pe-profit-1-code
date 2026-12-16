@@ -29,6 +29,8 @@
     <string name="consent_ai">Permit analiza automată a fotografiilor pentru sugestii de titlu și categorie</string>
     <string name="consents_required_hint">Primele două sunt necesare pentru a folosi aplicația.</string>
     <string name="consents_optional_header">Opțional</string>
+    <string name="consent_terms_link">Citește Termenii și condițiile</string>
+    <string name="consent_privacy_link">Citește Politica de confidențialitate</string>
 
     <string name="name_title">Cum vrei să-ți spunem?</string>
     <string name="name_subtitle">Numele apare în profilul tău și în conversații.</string>
@@ -40,7 +42,7 @@
     <string name="location_use_mine">Folosește locația mea</string>
     <string name="location_pick_city">Aleg orașul</string>
     <string name="location_denied">Nu avem acces la locație. Poți alege orașul din listă.</string>
-    <string name="location_unavailable">Nu am putut afla unde ești. Poți alege orașul din listă.</string>
+    <string name="location_unavailable">Nu am putut afla locația. Poți alege orașul din listă.</string>
 
     <string name="interests_title">Ce te interesează?</string>
     <string name="interests_subtitle">Alege câteva categorii. Le poți schimba oricând.</string>

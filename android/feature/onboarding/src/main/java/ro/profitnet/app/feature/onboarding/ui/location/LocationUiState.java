@@ -12,21 +12,36 @@ public final class LocationUiState {
     @Nullable
     @StringRes
     private final Integer message;
+    private final boolean openSettingsOffered;
 
     public LocationUiState(boolean loading, @Nullable @StringRes Integer message) {
+        this(loading, message, false);
+    }
+
+    public LocationUiState(boolean loading, @Nullable @StringRes Integer message,
+            boolean openSettingsOffered) {
         this.loading = loading;
         this.message = message;
+        this.openSettingsOffered = openSettingsOffered;
     }
 
     public static LocationUiState initial() {
-        return new LocationUiState(false, null);
+        return new LocationUiState(false, null, false);
+    }
+
+    /** The permission was refused for good: offer the app's system settings. */
+    public boolean isOpenSettingsOffered() {
+        return openSettingsOffered;
     }
 
     public boolean isLoading() {
         return loading;
     }
 
-    /** Notice shown under the buttons (permission denied, no fix, server error). */
+    /**
+     * Notice shown under the buttons: permission denied ({@code location_denied}), location
+     * unavailable ({@code location_unavailable}) or a server error.
+     */
     @Nullable
     @StringRes
     public Integer getMessage() {
@@ -42,11 +57,12 @@ public final class LocationUiState {
             return false;
         }
         LocationUiState other = (LocationUiState) o;
-        return loading == other.loading && Objects.equals(message, other.message);
+        return loading == other.loading && openSettingsOffered == other.openSettingsOffered
+                && Objects.equals(message, other.message);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(loading, message);
+        return Objects.hash(loading, message, openSettingsOffered);
     }
 }

@@ -11,11 +11,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule;
+import androidx.lifecycle.SavedStateHandle;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Queue;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -32,6 +34,7 @@ import ro.profitnet.app.feature.onboarding.domain.RequestOtpUseCase;
 import ro.profitnet.app.feature.onboarding.domain.model.OnboardingProgress;
 import ro.profitnet.app.feature.onboarding.domain.model.OnboardingStep;
 import ro.profitnet.app.feature.onboarding.domain.model.OtpRequest;
+import ro.profitnet.app.feature.onboarding.ui.code.Countdown;
 
 public class PhoneViewModelTest {
 
@@ -50,8 +53,43 @@ public class PhoneViewModelTest {
         when(getProgress.execute()).thenReturn(OnboardingProgress.initial());
     }
 
+    private final AtomicLong now = new AtomicLong(1_700_000_000_000L);
+    private final SavedStateHandle savedState = new SavedStateHandle();
+
+    /** Countdown driven by the test; it reads the same fake clock. */
+    private final class FakeCountdown implements Countdown {
+        private Listener listener;
+        private long deadline;
+
+        @Override
+        public void start(long deadlineMillis, Listener newListener) {
+            listener = newListener;
+            deadline = deadlineMillis;
+            newListener.onTick(Countdown.secondsUntil(deadlineMillis, now.get()));
+        }
+
+        @Override
+        public void cancel() {
+            listener = null;
+        }
+
+        void advance(int seconds) {
+            now.addAndGet(seconds * 1000L);
+            if (listener != null) {
+                listener.onTick(Countdown.secondsUntil(deadline, now.get()));
+            }
+        }
+    }
+
+    private final FakeCountdown countdown = new FakeCountdown();
+
+    private PhoneViewModel createViewModel(AppExecutors executors) {
+        return new PhoneViewModel(requestOtp, getProgress, executors, countdown, now::get,
+                savedState);
+    }
+
     private PhoneViewModel createViewModel() {
-        return new PhoneViewModel(requestOtp, getProgress, direct);
+        return createViewModel(direct);
     }
 
     @Test
@@ -86,8 +124,7 @@ public class PhoneViewModelTest {
         when(requestOtp.execute(anyString())).thenReturn(Result.success(
                 new OtpRequest(PHONE, new OtpChallenge("challenge-1", 30))));
         PhoneViewModel viewModel =
-                new PhoneViewModel(requestOtp, getProgress, new AppExecutors(pendingIo::add,
-                        Runnable::run));
+                createViewModel(new AppExecutors(pendingIo::add, Runnable::run));
         pendingIo.remove().run(); // progress lookup from the constructor
 
         List<PhoneUiState> states = new ArrayList<>();
@@ -133,21 +170,68 @@ public class PhoneViewModelTest {
     }
 
     @Test
-    public void rateLimitShowsRateLimitMessage() {
-        when(requestOtp.execute(anyString())).thenReturn(
-                Result.failure(new AppError(AppError.CODE_RATE_LIMITED, 429)));
+    public void rateLimitShowsMessageAndDisablesSendingUntilTheWaitingTimeHasPassed() {
+        when(requestOtp.execute(anyString())).thenReturn(Result.failure(
+                new AppError(AppError.CODE_RATE_LIMITED, 429, 40, null)));
         PhoneViewModel viewModel = createViewModel();
 
         viewModel.onSubmit("0712345678");
 
+        PhoneUiState state = viewModel.getState().getValue();
         assertEquals(
                 Integer.valueOf(ro.profitnet.app.core.designsystem.R.string.error_rate_limited),
+                state.getErrorMessage());
+        assertEquals(40, state.getSecondsUntilRetry());
+        assertFalse(state.canSubmit());
+
+        // Blocked: no second request, and editing does not lift the block.
+        viewModel.onPhoneEdited();
+        viewModel.onSubmit("0712345678");
+        verify(requestOtp, times(1)).execute(anyString());
+
+        countdown.advance(39);
+        assertFalse(viewModel.getState().getValue().canSubmit());
+        countdown.advance(1);
+        assertTrue(viewModel.getState().getValue().canSubmit());
+    }
+
+    @Test
+    public void rateLimitWithoutAWaitingTimeBlocksForSixtySeconds() {
+        when(requestOtp.execute(anyString())).thenReturn(Result.failure(AppError.unknown(429)));
+        PhoneViewModel viewModel = createViewModel();
+
+        viewModel.onSubmit("0712345678");
+
+        assertEquals(60, viewModel.getState().getValue().getSecondsUntilRetry());
+    }
+
+    @Test
+    public void rateLimitSurvivesProcessDeath() {
+        when(requestOtp.execute(anyString())).thenReturn(Result.failure(
+                new AppError(AppError.CODE_RATE_LIMITED, 429, 40, null)));
+        createViewModel().onSubmit("0712345678");
+        now.addAndGet(15_000L);
+
+        PhoneViewModel restored = createViewModel();
+
+        assertEquals(25, restored.getState().getValue().getSecondsUntilRetry());
+        assertFalse(restored.getState().getValue().canSubmit());
+    }
+
+    @Test
+    public void serverErrorShowsServerMessage() {
+        when(requestOtp.execute(anyString())).thenReturn(Result.failure(AppError.unknown(500)));
+        PhoneViewModel viewModel = createViewModel();
+
+        viewModel.onSubmit("0712345678");
+
+        assertEquals(Integer.valueOf(ro.profitnet.app.core.designsystem.R.string.error_server),
                 viewModel.getState().getValue().getErrorMessage());
     }
 
     @Test
-    public void unknownServerErrorShowsGenericMessage() {
-        when(requestOtp.execute(anyString())).thenReturn(Result.failure(AppError.unknown(500)));
+    public void unknownClientErrorShowsGenericMessage() {
+        when(requestOtp.execute(anyString())).thenReturn(Result.failure(AppError.unknown(404)));
         PhoneViewModel viewModel = createViewModel();
 
         viewModel.onSubmit("0712345678");

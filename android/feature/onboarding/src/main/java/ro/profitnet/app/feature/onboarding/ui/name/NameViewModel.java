@@ -20,6 +20,9 @@ import ro.profitnet.app.feature.onboarding.domain.SaveDisplayNameUseCase;
 @HiltViewModel
 public class NameViewModel extends ViewModel {
 
+    /** Property name of the display name in the contract (problem {@code errors} key). */
+    static final String DISPLAY_NAME_FIELD = "displayName";
+
     private final SaveDisplayNameUseCase saveDisplayName;
     private final AppExecutors executors;
 
@@ -72,6 +75,11 @@ public class NameViewModel extends ViewModel {
     @StringRes
     private static int messageFor(AppError error) {
         if (error.hasCode(OnboardingErrors.NAME_INVALID)) {
+            return R.string.name_error_length;
+        }
+        // The server rejected the name itself (spec 7.8): show the rule, not a generic text.
+        if (ErrorMessages.forError(error) == ro.profitnet.app.core.designsystem.R.string
+                .error_validation && error.hasFieldError(DISPLAY_NAME_FIELD)) {
             return R.string.name_error_length;
         }
         return ErrorMessages.forError(error);

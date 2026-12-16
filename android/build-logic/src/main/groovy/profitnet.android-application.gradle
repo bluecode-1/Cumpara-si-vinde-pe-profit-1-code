@@ -1,5 +1,32 @@
 // Convention for the application module.
+import ro.profitnet.buildlogic.BuildSettings
+import ro.profitnet.buildlogic.VerifyReleaseConfigTask
+
 plugins {
     id 'com.android.application'
     id 'profitnet.android-base'
+}
+
+// Release guard: no release APK or bundle with the placeholder API host or without certificate
+// pins (see VerifyReleaseConfigTask). It is attached to the tasks that shrink and package the
+// release artifact, not to compilation, so release unit tests and lint still run without the
+// production configuration.
+def verifyReleaseConfig = tasks.register('verifyReleaseConfig', VerifyReleaseConfigTask) {
+    group = 'verification'
+    description = 'Fails if the release build would ship a placeholder API host or no pins.'
+    apiBaseUrl = BuildSettings.apiBaseUrl(providers)
+    certificatePins = BuildSettings.certificatePins(providers)
+    allowUnpinnedRelease = BuildSettings.allowUnpinnedRelease(providers)
+}
+
+def releaseArtifactTasks = [
+        'assembleRelease', 'bundleRelease', 'packageRelease', 'packageReleaseBundle',
+        'minifyReleaseWithR8',
+]
+tasks.matching { it.name in releaseArtifactTasks }.configureEach {
+    dependsOn verifyReleaseConfig
+}
+// Fail before the release variant is compiled, not after.
+tasks.matching { it.name == 'preReleaseBuild' }.configureEach {
+    mustRunAfter verifyReleaseConfig
 }

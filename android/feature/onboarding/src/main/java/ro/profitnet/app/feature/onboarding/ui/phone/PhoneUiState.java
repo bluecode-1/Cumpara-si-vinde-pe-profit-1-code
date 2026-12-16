@@ -12,14 +12,21 @@ public final class PhoneUiState {
     @Nullable
     @StringRes
     private final Integer errorMessage;
+    private final int secondsUntilRetry;
 
     public PhoneUiState(boolean loading, @Nullable @StringRes Integer errorMessage) {
+        this(loading, errorMessage, 0);
+    }
+
+    public PhoneUiState(boolean loading, @Nullable @StringRes Integer errorMessage,
+            int secondsUntilRetry) {
         this.loading = loading;
         this.errorMessage = errorMessage;
+        this.secondsUntilRetry = Math.max(0, secondsUntilRetry);
     }
 
     public static PhoneUiState initial() {
-        return new PhoneUiState(false, null);
+        return new PhoneUiState(false, null, 0);
     }
 
     public boolean isLoading() {
@@ -33,6 +40,20 @@ public final class PhoneUiState {
         return errorMessage;
     }
 
+    /** Seconds left of a rate limit; 0 when a code may be requested. */
+    public int getSecondsUntilRetry() {
+        return secondsUntilRetry;
+    }
+
+    /** "Send the code" is disabled while loading and while a rate limit lasts. */
+    public boolean canSubmit() {
+        return !loading && secondsUntilRetry == 0;
+    }
+
+    PhoneUiState withSecondsUntilRetry(int value) {
+        return new PhoneUiState(loading, errorMessage, value);
+    }
+
     @Override
     public boolean equals(Object o) {
         if (this == o) {
@@ -42,16 +63,18 @@ public final class PhoneUiState {
             return false;
         }
         PhoneUiState other = (PhoneUiState) o;
-        return loading == other.loading && Objects.equals(errorMessage, other.errorMessage);
+        return loading == other.loading && secondsUntilRetry == other.secondsUntilRetry
+                && Objects.equals(errorMessage, other.errorMessage);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(loading, errorMessage);
+        return Objects.hash(loading, errorMessage, secondsUntilRetry);
     }
 
     @Override
     public String toString() {
-        return "PhoneUiState{loading=" + loading + ", errorMessage=" + errorMessage + '}';
+        return "PhoneUiState{loading=" + loading + ", errorMessage=" + errorMessage
+                + ", secondsUntilRetry=" + secondsUntilRetry + '}';
     }
 }

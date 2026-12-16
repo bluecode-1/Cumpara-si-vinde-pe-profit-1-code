@@ -7,6 +7,8 @@ import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
 
+import androidx.annotation.Nullable;
+
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -17,11 +19,21 @@ import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import ro.profitnet.app.core.common.diagnostics.AppLogger;
+
 /**
- * {@link TokenStore} that encrypts the tokens with an AES-256/GCM key held in the Android
+ * {@link TokenStore} that encrypts the session with an AES-256/GCM key held in the Android
  * Keystore (the key material never leaves the Keystore) and keeps only the ciphertext in a
  * private SharedPreferences file. The preference key is bound into the ciphertext as
  * associated data, so a stored value cannot be swapped between entries.
+ *
+ * <p>The access token, the refresh token and the expiry are serialized together and stored as
+ * <em>one</em> encrypted value, so the pair is always replaced atomically. Installations that
+ * still hold the earlier format (two separately encrypted tokens) are migrated on first read;
+ * their expiry is unknown until the next refresh.
  *
  * <p>The deprecated androidx.security:security-crypto library is deliberately not used.
  *
@@ -37,65 +49,76 @@ public final class KeystoreTokenStore implements TokenStore {
 
     static final String PREFS_NAME = "profitnet_session";
     static final String KEY_ALIAS = "profitnet_session_key";
+    /** The whole session as one encrypted value. */
+    static final String PREF_SESSION = "session";
+    /** Earlier format: one encrypted value per token. Read once, then removed. */
+    static final String PREF_LEGACY_ACCESS = "access_token";
+    static final String PREF_LEGACY_REFRESH = "refresh_token";
 
+    private static final String TAG = "KeystoreTokenStore";
     private static final String ANDROID_KEYSTORE = "AndroidKeyStore";
     private static final String TRANSFORMATION = "AES/GCM/NoPadding";
     private static final int KEY_SIZE_BITS = 256;
     private static final int GCM_TAG_BITS = 128;
-    private static final String PREF_ACCESS = "access_token";
-    private static final String PREF_REFRESH = "refresh_token";
+
+    private static final String JSON_ACCESS = "accessToken";
+    private static final String JSON_REFRESH = "refreshToken";
+    private static final String JSON_EXPIRES_AT = "expiresAtMillis";
 
     private final SharedPreferences prefs;
+    private final AppLogger logger;
     private final Object lock = new Object();
 
-    // Decrypted copies kept in memory so that the interceptor does not hit the Keystore on
+    // Decrypted copy kept in memory so that the interceptor does not hit the Keystore on
     // every request. Guarded by "lock".
     private boolean loaded;
-    private String accessToken;
-    private String refreshToken;
+    @Nullable
+    private StoredSession session;
 
     public KeystoreTokenStore(Context context) {
+        this(context, AppLogger.NONE);
+    }
+
+    public KeystoreTokenStore(Context context, AppLogger logger) {
         this.prefs = context.getApplicationContext()
                 .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        this.logger = logger;
     }
 
+    @Nullable
     @Override
-    public String getAccessToken() {
+    public StoredSession load() {
         synchronized (lock) {
             ensureLoaded();
-            return accessToken;
+            return session;
         }
     }
 
     @Override
-    public String getRefreshToken() {
-        synchronized (lock) {
-            ensureLoaded();
-            return refreshToken;
-        }
-    }
-
-    @Override
-    public void save(String newAccessToken, String newRefreshToken) {
-        if (newAccessToken == null || newRefreshToken == null) {
-            throw new IllegalArgumentException("Tokens must not be null");
+    public void save(StoredSession newSession) {
+        if (newSession == null) {
+            throw new IllegalArgumentException("Session must not be null");
         }
         synchronized (lock) {
             try {
-                String encryptedAccess = encrypt(PREF_ACCESS, newAccessToken);
-                String encryptedRefresh = encrypt(PREF_REFRESH, newRefreshToken);
-                // commit(): the tokens must be on disk before the caller carries on.
-                prefs.edit()
-                        .putString(PREF_ACCESS, encryptedAccess)
-                        .putString(PREF_REFRESH, encryptedRefresh)
+                String encrypted = encrypt(PREF_SESSION, serialize(newSession));
+                // One value, one commit(): the pair is replaced atomically and is on disk
+                // before the caller carries on.
+                boolean written = prefs.edit()
+                        .putString(PREF_SESSION, encrypted)
+                        .remove(PREF_LEGACY_ACCESS)
+                        .remove(PREF_LEGACY_REFRESH)
                         .commit();
-            } catch (GeneralSecurityException e) {
+                if (!written) {
+                    logger.error(TAG, "The session could not be written to disk", null);
+                }
+            } catch (GeneralSecurityException | JSONException e) {
                 // The Keystore is unusable: keep the session in memory only for this process
                 // rather than writing the tokens unencrypted.
+                logger.error(TAG, "The session could not be encrypted; kept in memory only", e);
                 prefs.edit().clear().commit();
             }
-            accessToken = newAccessToken;
-            refreshToken = newRefreshToken;
+            session = newSession;
             loaded = true;
         }
     }
@@ -104,8 +127,7 @@ public final class KeystoreTokenStore implements TokenStore {
     public void clear() {
         synchronized (lock) {
             prefs.edit().clear().commit();
-            accessToken = null;
-            refreshToken = null;
+            session = null;
             loaded = true;
         }
     }
@@ -114,22 +136,65 @@ public final class KeystoreTokenStore implements TokenStore {
         if (loaded) {
             return;
         }
-        String encryptedAccess = prefs.getString(PREF_ACCESS, null);
-        String encryptedRefresh = prefs.getString(PREF_REFRESH, null);
-        if (encryptedAccess != null && encryptedRefresh != null) {
-            try {
-                accessToken = decrypt(PREF_ACCESS, encryptedAccess);
-                refreshToken = decrypt(PREF_REFRESH, encryptedRefresh);
-            } catch (GeneralSecurityException | IllegalArgumentException e) {
-                accessToken = null;
-                refreshToken = null;
-                prefs.edit().clear().commit();
+        try {
+            String encrypted = prefs.getString(PREF_SESSION, null);
+            if (encrypted != null) {
+                session = deserialize(decrypt(PREF_SESSION, encrypted));
+            } else {
+                session = migrateLegacy();
             }
+        } catch (GeneralSecurityException | IllegalArgumentException | JSONException e) {
+            logger.error(TAG, "The stored session could not be read; signing out", e);
+            session = null;
+            prefs.edit().clear().commit();
         }
         loaded = true;
     }
 
-    private String encrypt(String name, String plainText) throws GeneralSecurityException {
+    /** Reads the two-value format of earlier versions and rewrites it as one value. */
+    @Nullable
+    private StoredSession migrateLegacy() throws GeneralSecurityException, JSONException {
+        String encryptedAccess = prefs.getString(PREF_LEGACY_ACCESS, null);
+        String encryptedRefresh = prefs.getString(PREF_LEGACY_REFRESH, null);
+        if (encryptedAccess == null && encryptedRefresh == null) {
+            return null;
+        }
+        if (encryptedAccess == null || encryptedRefresh == null) {
+            // Half a pair is not a session.
+            prefs.edit().clear().commit();
+            return null;
+        }
+        StoredSession migrated = new StoredSession(
+                decrypt(PREF_LEGACY_ACCESS, encryptedAccess),
+                decrypt(PREF_LEGACY_REFRESH, encryptedRefresh),
+                StoredSession.EXPIRY_UNKNOWN);
+        prefs.edit()
+                .putString(PREF_SESSION, encrypt(PREF_SESSION, serialize(migrated)))
+                .remove(PREF_LEGACY_ACCESS)
+                .remove(PREF_LEGACY_REFRESH)
+                .commit();
+        logger.info(TAG, "Migrated the stored session to the single-value format");
+        return migrated;
+    }
+
+    private static String serialize(StoredSession value) throws JSONException {
+        return new JSONObject()
+                .put(JSON_ACCESS, value.getAccessToken())
+                .put(JSON_REFRESH, value.getRefreshToken())
+                .put(JSON_EXPIRES_AT, value.getExpiresAtMillis())
+                .toString();
+    }
+
+    private static StoredSession deserialize(String json) throws JSONException {
+        JSONObject object = new JSONObject(json);
+        return new StoredSession(
+                object.getString(JSON_ACCESS),
+                object.getString(JSON_REFRESH),
+                object.optLong(JSON_EXPIRES_AT, StoredSession.EXPIRY_UNKNOWN));
+    }
+
+    /** Package-private so that the device test can write the earlier format. */
+    String encrypt(String name, String plainText) throws GeneralSecurityException {
         Cipher cipher = Cipher.getInstance(TRANSFORMATION);
         // The Keystore generates a fresh random IV for every encryption.
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey());

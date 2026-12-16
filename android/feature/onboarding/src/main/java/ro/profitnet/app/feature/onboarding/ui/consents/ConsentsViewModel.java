@@ -15,21 +15,35 @@ import ro.profitnet.app.core.designsystem.ErrorMessages;
 import ro.profitnet.app.core.model.ConsentPurpose;
 import ro.profitnet.app.feature.onboarding.domain.SaveConsentsUseCase;
 import ro.profitnet.app.feature.onboarding.domain.model.ConsentSelection;
+import ro.profitnet.app.feature.onboarding.domain.model.LegalDocuments;
 
 @HiltViewModel
 public class ConsentsViewModel extends ViewModel {
 
     private final SaveConsentsUseCase saveConsents;
     private final AppExecutors executors;
+    private final LegalDocuments legalDocuments;
 
     private final MutableLiveData<ConsentsUiState> state =
             new MutableLiveData<>(ConsentsUiState.initial());
     private final MutableLiveData<Event<Boolean>> saved = new MutableLiveData<>();
 
     @Inject
-    public ConsentsViewModel(SaveConsentsUseCase saveConsents, AppExecutors executors) {
+    public ConsentsViewModel(SaveConsentsUseCase saveConsents, AppExecutors executors,
+            LegalDocuments legalDocuments) {
         this.saveConsents = saveConsents;
         this.executors = executors;
+        this.legalDocuments = legalDocuments;
+    }
+
+    /** Address of the Terms and conditions, opened from the Terms row. */
+    public String getTermsUrl() {
+        return legalDocuments.getTermsUrl();
+    }
+
+    /** Address of the Privacy policy, opened from the Privacy row. */
+    public String getPrivacyUrl() {
+        return legalDocuments.getPrivacyUrl();
     }
 
     public LiveData<ConsentsUiState> getState() {
