@@ -1,0 +1,103 @@
+name: Flutter
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "flutter/**"
+      - "api/**"
+      - "design/**"
+      - ".github/workflows/flutter.yml"
+  pull_request:
+    paths:
+      - "flutter/**"
+      - "api/**"
+      - "design/**"
+      - ".github/workflows/flutter.yml"
+
+concurrency:
+  group: flutter-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Analyze, test and generated code
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: flutter
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.50.1"
+          cache: true
+
+      - run: flutter pub get
+
+      # Generated sources are committed; this fails when they are stale.
+      - name: Generated code is up to date
+        run: |
+          dart run build_runner build --delete-conflicting-outputs
+          flutter gen-l10n
+          dart run tool/sync_shared_assets.dart
+          git diff --exit-code -- .
+
+      - run: flutter analyze
+
+      - run: flutter test
+
+      - name: Release configuration check refuses placeholders
+        run: |
+          if dart run tool/check_release_config.dart; then
+            echo "The release configuration check accepted the placeholder host with no pins." >&2
+            exit 1
+          fi
+
+  build-android:
+    name: Android debug build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: flutter
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.50.1"
+          cache: true
+
+      - run: flutter pub get
+
+      - run: flutter build apk --debug --dart-define=FAKE_API=true
+
+  build-ios:
+    name: iOS build (no code signing)
+    runs-on: macos-15
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: flutter
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.50.1"
+          cache: true
+
+      - run: flutter pub get
+
+      - run: flutter build ios --debug --no-codesign --simulator --dart-define=FAKE_API=true
