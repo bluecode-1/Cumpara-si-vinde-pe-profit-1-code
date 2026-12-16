@@ -17,3 +17,13 @@ xcuserdata/
 .swiftpm/
 # Misc
 .DS_Store
+# Secrets and signing material: never commit
+.env
+.env.*
+*.jks
+*.keystore
+key.properties
+google-services.json
+GoogleService-Info.plist
+*.p12
+*.mobileprovision

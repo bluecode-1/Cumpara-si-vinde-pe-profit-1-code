@@ -12,6 +12,8 @@ info:
     - Lists use cursor pagination: pass `cursor` from the previous `nextCursor`.
     - Errors use RFC 9457 `application/problem+json`; `code` is a stable machine-readable string.
     - Mutating requests accept an `Idempotency-Key` header; retries with the same key return the original result.
+      Clients send a fresh UUID for every logical call and reuse it on automatic retries of that call.
+    - `429` responses carry a `Retry-After` header (seconds) and repeat the value as `retryAfterSeconds` in the problem body.
     - `Accept-Language: ro` (default) or `en` selects the language of server-generated text.
 
     Real-time
@@ -65,7 +67,7 @@ paths:
               type: object
               required: [phone]
               properties:
-                phone: { type: string, description: E.164, examples: ['+40712345678'] }
+                phone: { type: string, description: E.164, pattern: '^\+[1-9][0-9]{7,14}$', examples: ['+40712345678'] }
       responses:
         '202':
           description: Code sent.
@@ -76,8 +78,8 @@ paths:
                 required: [challengeId, retryAfterSeconds]
                 properties:
                   challengeId: { $ref: '#/components/schemas/Id' }
-                  retryAfterSeconds: { type: integer }
-        '429': { $ref: '#/components/responses/Problem' }
+                  retryAfterSeconds: { type: integer, minimum: 0 }
+        '429': { $ref: '#/components/responses/RateLimited' }
         default: { $ref: '#/components/responses/Problem' }
   /auth/otp/verify:
     post:
@@ -101,12 +103,25 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AuthSession' }
+        '422':
+          description: Wrong or expired code (`code` is `OTP_INVALID`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/RateLimited' }
         default: { $ref: '#/components/responses/Problem' }
   /auth/refresh:
     post:
       tags: [Auth]
       operationId: refreshToken
       summary: Rotate the refresh token. Reuse of an old token revokes the whole family.
+      description: |
+        A rejected refresh token is always answered with `401` and `code: REFRESH_TOKEN_INVALID`.
+        Clients end the local session only on `400`, `401` or `403` from this endpoint; any other
+        failure (5xx, 429, network) is transient and keeps the session.
+
+        To survive a lost response, the previous refresh token stays valid for a 30 second grace
+        window after rotation and returns the same new pair; reuse after the window revokes the family.
       security: []
       requestBody:
         required: true
@@ -123,6 +138,12 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/TokenPair' }
+        '401':
+          description: The refresh token was rejected (`code` is `REFRESH_TOKEN_INVALID`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/RateLimited' }
         default: { $ref: '#/components/responses/Problem' }
   /auth/logout:
     post:
@@ -1584,6 +1605,15 @@ components:
     ReportId: { name: reportId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
 
   responses:
+    RateLimited:
+      description: Too many requests (`code` is `RATE_LIMITED`).
+      headers:
+        Retry-After:
+          description: Seconds to wait before the next attempt.
+          schema: { type: integer, minimum: 0 }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
     Problem:
       description: Error (RFC 9457).
       content:
@@ -1600,7 +1630,16 @@ components:
         title: { type: string }
         status: { type: integer }
         detail: { type: string }
-        code: { type: string, examples: [LISTING_MISSING_REQUIRED_SHOTS, ESCROW_NOT_FUNDED, HANDOVER_CODE_EXPIRED] }
+        code:
+          type: string
+          description: |
+            Stable machine-readable code. Codes the onboarding clients act on: `OTP_INVALID`,
+            `RATE_LIMITED`, `VALIDATION_FAILED`, `UNAUTHORIZED`, `REFRESH_TOKEN_INVALID`.
+          examples: [LISTING_MISSING_REQUIRED_SHOTS, ESCROW_NOT_FUNDED, HANDOVER_CODE_EXPIRED]
+        retryAfterSeconds:
+          type: integer
+          minimum: 0
+          description: Present on `429`; same value as the `Retry-After` header.
         errors:
           type: object
           description: Field-level validation messages.
