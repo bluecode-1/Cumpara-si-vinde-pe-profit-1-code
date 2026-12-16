@@ -1,5 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
+import 'package:profitnet/core/diagnostics/app_logger.dart';
 import 'package:profitnet/core/error/app_error.dart';
+import 'package:profitnet/core/error/failure_handling.dart';
 import 'package:profitnet/core/session/onboarding_step.dart';
 import 'package:profitnet/core/session/session_controller.dart';
 import 'package:profitnet/features/onboarding/di/onboarding_providers.dart';
@@ -65,6 +67,7 @@ class ConsentsController extends _$ConsentsController {
     final SessionController session = ref.read(
       sessionControllerProvider.notifier,
     );
+    final AppLogger logger = ref.read(appLoggerProvider);
     state = state.copyWith(isSubmitting: true, error: null);
     try {
       await repository.saveConsents(<ConsentDecision>[
@@ -75,9 +78,17 @@ class ConsentsController extends _$ConsentsController {
           ),
       ]);
       await session.advanceTo(OnboardingStep.name);
-    } on AppError catch (error) {
+    } on Object catch (error, stackTrace) {
       if (ref.mounted) {
-        state = state.copyWith(isSubmitting: false, error: error);
+        state = state.copyWith(
+          isSubmitting: false,
+          error: appErrorFrom(
+            error,
+            stackTrace,
+            logger: logger,
+            operation: 'consents_submit',
+          ),
+        );
       }
     }
   }

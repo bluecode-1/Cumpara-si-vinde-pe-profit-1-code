@@ -16,6 +16,7 @@ _ProblemDto _$ProblemDtoFromJson(Map<String, dynamic> json) => _ProblemDto(
     (k, e) =>
         MapEntry(k, (e as List<dynamic>).map((e) => e as String).toList()),
   ),
+  retryAfterSeconds: (json['retryAfterSeconds'] as num?)?.toInt(),
 );
 
 Map<String, dynamic> _$ProblemDtoToJson(_ProblemDto instance) =>
@@ -26,4 +27,5 @@ Map<String, dynamic> _$ProblemDtoToJson(_ProblemDto instance) =>
       'code': instance.code,
       'detail': instance.detail,
       'errors': instance.errors,
+      'retryAfterSeconds': instance.retryAfterSeconds,
     };

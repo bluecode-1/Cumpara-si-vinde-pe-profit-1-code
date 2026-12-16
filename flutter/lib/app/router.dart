@@ -2,6 +2,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:profitnet/app/adaptive/adaptive_page.dart';
 import 'package:profitnet/core/session/onboarding_step.dart';
+import 'package:profitnet/core/session/resume_phone.dart';
 import 'package:profitnet/core/session/session_controller.dart';
 import 'package:profitnet/core/session/session_state.dart';
 import 'package:profitnet/features/home/presentation/home_screen.dart';
@@ -69,6 +70,17 @@ String? resolveRedirect({
   return location == target ? null : target;
 }
 
+/// Where the app opens. Without a session but with a phone number saved in
+/// the last 24 hours, on Phone (with Welcome beneath it, so "back" leads
+/// there); otherwise on Welcome, from where [resolveRedirect] sends a
+/// signed-in user on.
+String initialLocation({
+  required SessionState session,
+  required String? resumePhone,
+}) => session is SignedOut && resumePhone != null
+    ? AppRoutes.phone
+    : AppRoutes.welcome;
+
 @Riverpod(keepAlive: true)
 GoRouter router(Ref ref) {
   // Re-evaluates the redirect whenever the session or the pending code
@@ -101,7 +113,10 @@ GoRouter router(Ref ref) {
   );
 
   final GoRouter router = GoRouter(
-    initialLocation: AppRoutes.welcome,
+    initialLocation: initialLocation(
+      session: ref.read(sessionControllerProvider),
+      resumePhone: ref.read(resumePhoneProvider),
+    ),
     refreshListenable: refresh,
     redirect: (BuildContext context, GoRouterState state) => resolveRedirect(
       session: ref.read(sessionControllerProvider),

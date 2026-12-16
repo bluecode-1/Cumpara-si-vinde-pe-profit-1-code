@@ -3,13 +3,17 @@ import 'package:flutter_riverpod/misc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:profitnet/app/app.dart';
+import 'package:profitnet/bootstrap.dart';
+import 'package:profitnet/core/database/drift_pending_phone_store.dart';
 import 'package:profitnet/core/database/drift_session_progress_store.dart';
 import 'package:profitnet/core/location/location_service.dart';
 import 'package:profitnet/core/network/api_config.dart';
 import 'package:profitnet/core/network/dio_provider.dart';
 import 'package:profitnet/core/network/fake_api_interceptor.dart';
+import 'package:profitnet/core/security/auth_tokens.dart';
 import 'package:profitnet/core/security/token_store.dart';
 import 'package:profitnet/core/session/onboarding_step.dart';
+import 'package:profitnet/core/session/pending_phone_store.dart';
 import 'package:profitnet/core/session/session_controller.dart';
 import 'package:profitnet/core/session/session_progress_store.dart';
 import 'package:profitnet/core/session/session_state.dart';
@@ -32,6 +36,7 @@ void main() {
   late FakeApiInterceptor fakeApi;
   late InMemoryTokenStore tokenStore;
   late InMemorySessionProgressStore progressStore;
+  late InMemoryPendingPhoneStore pendingPhoneStore;
 
   List<Override> overrides() => <Override>[
     apiConfigProvider.overrideWithValue(
@@ -40,6 +45,7 @@ void main() {
     fakeApiProvider.overrideWithValue(fakeApi),
     tokenStoreProvider.overrideWithValue(tokenStore),
     sessionProgressStoreProvider.overrideWithValue(progressStore),
+    pendingPhoneStoreProvider.overrideWithValue(pendingPhoneStore),
     locationServiceProvider.overrideWithValue(
       FakeLocationService(const LocationPermissionDenied()),
     ),
@@ -65,9 +71,8 @@ void main() {
       overrides: overrides(),
     );
     addTearDown(container.dispose);
-    await tester.runAsync(
-      () => container.read(sessionControllerProvider.notifier).restore(),
-    );
+    // Exactly what bootstrap() does, reconciliation with GET /me included.
+    await tester.runAsync(() => restoreSession(container));
     await tester.pumpWidget(
       UncontrolledProviderScope(
         // A fresh key forces a brand new widget tree for every launch.
@@ -84,6 +89,7 @@ void main() {
     fakeApi = FakeApiInterceptor(loadFixture: loadSharedFixture);
     tokenStore = InMemoryTokenStore();
     progressStore = InMemorySessionProgressStore();
+    pendingPhoneStore = InMemoryPendingPhoneStore();
   });
 
   testWidgets('happy path: Welcome to Home, then logout', (
@@ -265,5 +271,89 @@ void main() {
 
     expect(find.byType(WelcomeScreen), findsOneWidget);
     expect(find.byType(HomeScreen), findsNothing);
+  });
+
+  testWidgets('closed before the code was entered: reopens on Phone with the '
+      'number filled in, Welcome beneath it (spec 7.5)', (
+    WidgetTester tester,
+  ) async {
+    await launch(tester);
+    final OnboardingFlowRobot robot = OnboardingFlowRobot(tester);
+    await robot.tap(ro.welcomeCta);
+    await robot.waitFor<PhoneScreen>();
+    await tester.enterText(find.byType(TextField), '0712 345 678');
+    await robot.tap(ro.phoneCta);
+    await robot.waitFor<CodeScreen>();
+    expect(pendingPhoneStore.saved?.phone, '+40712345678');
+
+    // Cold start on the same storage.
+    await launch(tester);
+
+    expect(find.byType(PhoneScreen), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      '0712345678',
+    );
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.byType(WelcomeScreen), findsOneWidget);
+  });
+
+  testWidgets('the saved number is deleted once the code is verified', (
+    WidgetTester tester,
+  ) async {
+    await launch(tester);
+    final OnboardingFlowRobot robot = OnboardingFlowRobot(tester);
+    await robot.tap(ro.welcomeCta);
+    await robot.waitFor<PhoneScreen>();
+    await tester.enterText(find.byType(TextField), '0712345678');
+    await robot.tap(ro.phoneCta);
+    await robot.waitFor<CodeScreen>();
+    await tester.enterText(find.byType(TextField), '123456');
+    await robot.waitFor<ConsentsScreen>();
+
+    expect(pendingPhoneStore.saved, isNull);
+  });
+
+  testWidgets('a number saved more than 24 hours ago opens on Welcome', (
+    WidgetTester tester,
+  ) async {
+    pendingPhoneStore.saved = SavedPhone(
+      phone: '+40712345678',
+      savedAt: DateTime.now().toUtc().subtract(const Duration(hours: 25)),
+    );
+    await launch(tester);
+    expect(find.byType(WelcomeScreen), findsOneWidget);
+    expect(pendingPhoneStore.saved, isNull);
+  });
+
+  testWidgets('a session without local progress is reconciled with GET /me: '
+      'onboarded on the server -> Home (spec 7.5)', (
+    WidgetTester tester,
+  ) async {
+    await launch(tester);
+    await OnboardingFlowRobot(tester).completeOnboarding();
+    // The app died after saving the tokens but before saving the progress.
+    await progressStore.clear();
+
+    await launch(tester);
+
+    expect(find.byType(HomeScreen), findsOneWidget);
+    expect(find.text('Bună, Ioana'), findsOneWidget);
+    expect(
+      await progressStore.read(),
+      const SessionProgress(displayName: 'Ioana'),
+    );
+  });
+
+  testWidgets('a session without local progress that the server does not '
+      'know as onboarded resumes at Consents', (WidgetTester tester) async {
+    await tokenStore.write(
+      const AuthTokens(accessToken: 'fixture.access.token', refreshToken: 'r'),
+    );
+
+    await launch(tester);
+
+    expect(find.byType(ConsentsScreen), findsOneWidget);
   });
 }

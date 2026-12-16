@@ -8,21 +8,24 @@ part of 'session_controller.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
-/// Owns the session: tokens in the secure store plus the locally persisted
-/// onboarding progress. Every change is written through before the state is
-/// published, so a process death never loses a completed step.
+/// Owns the session state: whether somebody is signed in (tokens, through
+/// [SessionTokens]) plus the locally persisted onboarding progress. Every
+/// change is written through before the state is published, so a process
+/// death never loses a completed step.
 
 @ProviderFor(SessionController)
 final sessionControllerProvider = SessionControllerProvider._();
 
-/// Owns the session: tokens in the secure store plus the locally persisted
-/// onboarding progress. Every change is written through before the state is
-/// published, so a process death never loses a completed step.
+/// Owns the session state: whether somebody is signed in (tokens, through
+/// [SessionTokens]) plus the locally persisted onboarding progress. Every
+/// change is written through before the state is published, so a process
+/// death never loses a completed step.
 final class SessionControllerProvider
     extends $NotifierProvider<SessionController, SessionState> {
-  /// Owns the session: tokens in the secure store plus the locally persisted
-  /// onboarding progress. Every change is written through before the state is
-  /// published, so a process death never loses a completed step.
+  /// Owns the session state: whether somebody is signed in (tokens, through
+  /// [SessionTokens]) plus the locally persisted onboarding progress. Every
+  /// change is written through before the state is published, so a process
+  /// death never loses a completed step.
   SessionControllerProvider._()
     : super(
         from: null,
@@ -50,11 +53,12 @@ final class SessionControllerProvider
   }
 }
 
-String _$sessionControllerHash() => r'e6a837069765680591af73c07686ce2a67c3628f';
+String _$sessionControllerHash() => r'ad8c4d74db18b0ee8976e21605f3a81daead2890';
 
-/// Owns the session: tokens in the secure store plus the locally persisted
-/// onboarding progress. Every change is written through before the state is
-/// published, so a process death never loses a completed step.
+/// Owns the session state: whether somebody is signed in (tokens, through
+/// [SessionTokens]) plus the locally persisted onboarding progress. Every
+/// change is written through before the state is published, so a process
+/// death never loses a completed step.
 
 abstract class _$SessionController extends $Notifier<SessionState> {
   SessionState build();

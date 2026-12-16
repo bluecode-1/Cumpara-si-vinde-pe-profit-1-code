@@ -18,6 +18,12 @@ abstract class TokenPairDto with _$TokenPairDto {
   factory TokenPairDto.fromJson(Map<String, dynamic> json) =>
       _$TokenPairDtoFromJson(json);
 
-  AuthTokens toTokens() =>
-      AuthTokens(accessToken: accessToken, refreshToken: refreshToken);
+  /// The pair as received at [receivedAt]; `expiresInSeconds` becomes an
+  /// absolute expiry.
+  AuthTokens toTokens({required DateTime receivedAt}) => AuthTokens.received(
+    accessToken: accessToken,
+    refreshToken: refreshToken,
+    expiresInSeconds: expiresInSeconds,
+    receivedAt: receivedAt,
+  );
 }

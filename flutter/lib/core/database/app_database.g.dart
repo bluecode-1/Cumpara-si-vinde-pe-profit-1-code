@@ -329,16 +329,268 @@ class OnboardingProgressCompanion
   }
 }
 
+class $PendingPhonesTable extends PendingPhones
+    with TableInfo<$PendingPhonesTable, PendingPhoneRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $PendingPhonesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<int> id = GeneratedColumn<int>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _phoneMeta = const VerificationMeta('phone');
+  @override
+  late final GeneratedColumn<String> phone = GeneratedColumn<String>(
+    'phone',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _savedAtMeta = const VerificationMeta(
+    'savedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> savedAt = GeneratedColumn<DateTime>(
+    'saved_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, phone, savedAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'pending_phones';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<PendingPhoneRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('phone')) {
+      context.handle(
+        _phoneMeta,
+        phone.isAcceptableOrUnknown(data['phone']!, _phoneMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_phoneMeta);
+    }
+    if (data.containsKey('saved_at')) {
+      context.handle(
+        _savedAtMeta,
+        savedAt.isAcceptableOrUnknown(data['saved_at']!, _savedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_savedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  PendingPhoneRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return PendingPhoneRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}id'],
+      )!,
+      phone: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}phone'],
+      )!,
+      savedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}saved_at'],
+      )!,
+    );
+  }
+
+  @override
+  $PendingPhonesTable createAlias(String alias) {
+    return $PendingPhonesTable(attachedDatabase, alias);
+  }
+}
+
+class PendingPhoneRow extends DataClass implements Insertable<PendingPhoneRow> {
+  /// Always [singletonId]; the table holds at most one row.
+  final int id;
+
+  /// E.164 form, e.g. `+40712345678`.
+  final String phone;
+  final DateTime savedAt;
+  const PendingPhoneRow({
+    required this.id,
+    required this.phone,
+    required this.savedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<int>(id);
+    map['phone'] = Variable<String>(phone);
+    map['saved_at'] = Variable<DateTime>(savedAt);
+    return map;
+  }
+
+  PendingPhonesCompanion toCompanion(bool nullToAbsent) {
+    return PendingPhonesCompanion(
+      id: Value(id),
+      phone: Value(phone),
+      savedAt: Value(savedAt),
+    );
+  }
+
+  factory PendingPhoneRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return PendingPhoneRow(
+      id: serializer.fromJson<int>(json['id']),
+      phone: serializer.fromJson<String>(json['phone']),
+      savedAt: serializer.fromJson<DateTime>(json['savedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<int>(id),
+      'phone': serializer.toJson<String>(phone),
+      'savedAt': serializer.toJson<DateTime>(savedAt),
+    };
+  }
+
+  PendingPhoneRow copyWith({int? id, String? phone, DateTime? savedAt}) =>
+      PendingPhoneRow(
+        id: id ?? this.id,
+        phone: phone ?? this.phone,
+        savedAt: savedAt ?? this.savedAt,
+      );
+  PendingPhoneRow copyWithCompanion(PendingPhonesCompanion data) {
+    return PendingPhoneRow(
+      id: data.id.present ? data.id.value : this.id,
+      phone: data.phone.present ? data.phone.value : this.phone,
+      savedAt: data.savedAt.present ? data.savedAt.value : this.savedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PendingPhoneRow(')
+          ..write('id: $id, ')
+          ..write('phone: $phone, ')
+          ..write('savedAt: $savedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, phone, savedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is PendingPhoneRow &&
+          other.id == this.id &&
+          other.phone == this.phone &&
+          other.savedAt == this.savedAt);
+}
+
+class PendingPhonesCompanion extends UpdateCompanion<PendingPhoneRow> {
+  final Value<int> id;
+  final Value<String> phone;
+  final Value<DateTime> savedAt;
+  const PendingPhonesCompanion({
+    this.id = const Value.absent(),
+    this.phone = const Value.absent(),
+    this.savedAt = const Value.absent(),
+  });
+  PendingPhonesCompanion.insert({
+    this.id = const Value.absent(),
+    required String phone,
+    required DateTime savedAt,
+  }) : phone = Value(phone),
+       savedAt = Value(savedAt);
+  static Insertable<PendingPhoneRow> custom({
+    Expression<int>? id,
+    Expression<String>? phone,
+    Expression<DateTime>? savedAt,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (phone != null) 'phone': phone,
+      if (savedAt != null) 'saved_at': savedAt,
+    });
+  }
+
+  PendingPhonesCompanion copyWith({
+    Value<int>? id,
+    Value<String>? phone,
+    Value<DateTime>? savedAt,
+  }) {
+    return PendingPhonesCompanion(
+      id: id ?? this.id,
+      phone: phone ?? this.phone,
+      savedAt: savedAt ?? this.savedAt,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<int>(id.value);
+    }
+    if (phone.present) {
+      map['phone'] = Variable<String>(phone.value);
+    }
+    if (savedAt.present) {
+      map['saved_at'] = Variable<DateTime>(savedAt.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('PendingPhonesCompanion(')
+          ..write('id: $id, ')
+          ..write('phone: $phone, ')
+          ..write('savedAt: $savedAt')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
   late final $OnboardingProgressTable onboardingProgress =
       $OnboardingProgressTable(this);
+  late final $PendingPhonesTable pendingPhones = $PendingPhonesTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
   @override
-  List<DatabaseSchemaEntity> get allSchemaEntities => [onboardingProgress];
+  List<DatabaseSchemaEntity> get allSchemaEntities => [
+    onboardingProgress,
+    pendingPhones,
+  ];
   @override
   DriftDatabaseOptions get options =>
       const DriftDatabaseOptions(storeDateTimeAsText: true);
@@ -549,12 +801,174 @@ typedef $$OnboardingProgressTableProcessedTableManager =
       OnboardingProgressRow,
       PrefetchHooks Function()
     >;
+typedef $$PendingPhonesTableCreateCompanionBuilder =
+    PendingPhonesCompanion Function({
+      Value<int> id,
+      required String phone,
+      required DateTime savedAt,
+    });
+typedef $$PendingPhonesTableUpdateCompanionBuilder =
+    PendingPhonesCompanion Function({
+      Value<int> id,
+      Value<String> phone,
+      Value<DateTime> savedAt,
+    });
+
+class $$PendingPhonesTableFilterComposer
+    extends Composer<_$AppDatabase, $PendingPhonesTable> {
+  $$PendingPhonesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get phone => $composableBuilder(
+    column: $table.phone,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get savedAt => $composableBuilder(
+    column: $table.savedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$PendingPhonesTableOrderingComposer
+    extends Composer<_$AppDatabase, $PendingPhonesTable> {
+  $$PendingPhonesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<int> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get phone => $composableBuilder(
+    column: $table.phone,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get savedAt => $composableBuilder(
+    column: $table.savedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$PendingPhonesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $PendingPhonesTable> {
+  $$PendingPhonesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<int> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get phone =>
+      $composableBuilder(column: $table.phone, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get savedAt =>
+      $composableBuilder(column: $table.savedAt, builder: (column) => column);
+}
+
+class $$PendingPhonesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $PendingPhonesTable,
+          PendingPhoneRow,
+          $$PendingPhonesTableFilterComposer,
+          $$PendingPhonesTableOrderingComposer,
+          $$PendingPhonesTableAnnotationComposer,
+          $$PendingPhonesTableCreateCompanionBuilder,
+          $$PendingPhonesTableUpdateCompanionBuilder,
+          (
+            PendingPhoneRow,
+            BaseReferences<_$AppDatabase, $PendingPhonesTable, PendingPhoneRow>,
+          ),
+          PendingPhoneRow,
+          PrefetchHooks Function()
+        > {
+  $$PendingPhonesTableTableManager(_$AppDatabase db, $PendingPhonesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$PendingPhonesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$PendingPhonesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$PendingPhonesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            Value<String> phone = const Value.absent(),
+            Value<DateTime> savedAt = const Value.absent(),
+          }) => PendingPhonesCompanion(id: id, phone: phone, savedAt: savedAt),
+          createCompanionCallback:
+              ({
+                Value<int> id = const Value.absent(),
+                required String phone,
+                required DateTime savedAt,
+              }) => PendingPhonesCompanion.insert(
+                id: id,
+                phone: phone,
+                savedAt: savedAt,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$PendingPhonesTable, PendingPhoneRow>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $PendingPhonesTable,
+                    PendingPhoneRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$PendingPhonesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $PendingPhonesTable,
+      PendingPhoneRow,
+      $$PendingPhonesTableFilterComposer,
+      $$PendingPhonesTableOrderingComposer,
+      $$PendingPhonesTableAnnotationComposer,
+      $$PendingPhonesTableCreateCompanionBuilder,
+      $$PendingPhonesTableUpdateCompanionBuilder,
+      (
+        PendingPhoneRow,
+        BaseReferences<_$AppDatabase, $PendingPhonesTable, PendingPhoneRow>,
+      ),
+      PendingPhoneRow,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
   $AppDatabaseManager(this._db);
   $$OnboardingProgressTableTableManager get onboardingProgress =>
       $$OnboardingProgressTableTableManager(_db, _db.onboardingProgress);
+  $$PendingPhonesTableTableManager get pendingPhones =>
+      $$PendingPhonesTableTableManager(_db, _db.pendingPhones);
 }
 
 // **************************************************************************

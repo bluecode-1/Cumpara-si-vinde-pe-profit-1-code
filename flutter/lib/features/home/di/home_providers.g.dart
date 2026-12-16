@@ -53,4 +53,4 @@ final class LogoutRepositoryProvider
   }
 }
 
-String _$logoutRepositoryHash() => r'a67748007b32db0ec83bd9d2de2fba4505746d3b';
+String _$logoutRepositoryHash() => r'86a2e6aaa53dd1fa54e5dde3514a674c9a354c90';

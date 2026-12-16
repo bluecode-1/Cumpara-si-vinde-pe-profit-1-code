@@ -45,7 +45,7 @@ class InterestsScreen extends ConsumerWidget {
             child: Padding(
               padding: const EdgeInsets.all(LivadaSpacing.lg),
               child: CircularProgressIndicator.adaptive(
-                semanticsLabel: l10n.a11yLoading,
+                semanticsLabel: l10n.loading,
               ),
             ),
           ),

@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:profitnet/core/diagnostics/app_logger.dart';
 import 'package:profitnet/core/error/app_error.dart';
 import 'package:profitnet/core/error/app_error_mapper.dart';
 import 'package:profitnet/core/network/api_config.dart';
@@ -7,6 +8,7 @@ import 'package:profitnet/core/network/auth_interceptor.dart';
 import 'package:profitnet/core/network/dio_provider.dart';
 import 'package:profitnet/core/network/fake_api_interceptor.dart';
 import 'package:profitnet/core/security/auth_tokens.dart';
+import 'package:profitnet/core/security/session_tokens.dart';
 import 'package:profitnet/core/security/token_store.dart';
 
 import '../../support/fixtures.dart';
@@ -24,7 +26,7 @@ void main() {
         baseUrl: 'https://api.invalid/v1',
         useFakeApi: true,
       ),
-      tokenStore: tokenStore,
+      session: SessionTokens(store: tokenStore, logger: RecordingLogger()),
       onSessionExpired: () async {},
       fakeApi: fake,
     );
@@ -192,7 +194,20 @@ void main() {
   });
 
   test('the fake is opt-in: disabled by default configuration', () {
-    expect(const ApiConfig.fromEnvironment().useFakeApi, isFalse);
-    expect(const ApiConfig.fromEnvironment().pinning.isEnabled, isFalse);
+    expect(ApiConfig.fromEnvironment().useFakeApi, isFalse);
+    expect(ApiConfig.fromEnvironment().pinning.isEnabled, isFalse);
+  });
+
+  test('works with the new common headers and serves GET /me for the '
+      'start-up reconciliation', () async {
+    await signIn();
+    final Response<dynamic> patched = await dio.patch<dynamic>(
+      '/me',
+      data: <String, dynamic>{'onboardingCompleted': true},
+    );
+    expect(patched.requestOptions.headers['Idempotency-Key'], isNotNull);
+    expect(patched.requestOptions.headers['Accept-Language'], 'ro');
+    final Response<dynamic> me = await dio.get<dynamic>('/me');
+    expect((me.data as Map<String, dynamic>)['onboardingCompleted'], isTrue);
   });
 }

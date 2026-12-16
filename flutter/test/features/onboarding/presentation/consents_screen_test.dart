@@ -2,6 +2,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:profitnet/core/config/legal_config.dart';
 import 'package:profitnet/core/error/app_error.dart';
 import 'package:profitnet/core/session/onboarding_step.dart';
 import 'package:profitnet/core/session/session_state.dart';
@@ -71,6 +72,24 @@ void main() {
     ]) {
       expect(find.text(text), findsOneWidget, reason: text);
     }
+  });
+
+  testWidgets('the Terms and the Privacy Policy open in the browser from '
+      'the configured URLs (X-17)', (WidgetTester tester) async {
+    await pump(tester, surfaceSize: const Size(400, 1200));
+    final LegalConfig legal = harness.container.read(legalConfigProvider);
+
+    await tester.tap(find.byKey(const ValueKey<String>('link-terms')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey<String>('link-privacy')));
+    await tester.pump();
+
+    expect(harness.linkOpener.opened, <String>[
+      legal.termsUrl,
+      legal.privacyUrl,
+    ]);
+    // Opening a document does not tick its consent.
+    expect(continueButton(tester).onPressed, isNull);
   });
 
   testWidgets('nothing is ticked by default and Continue is disabled', (

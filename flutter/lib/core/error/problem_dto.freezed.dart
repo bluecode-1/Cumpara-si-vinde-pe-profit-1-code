@@ -16,7 +16,8 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$ProblemDto {
 
- String get type; String get title; int get status; String get code; String? get detail; Map<String, List<String>>? get errors;
+ String get type; String get title; int get status; String get code; String? get detail; Map<String, List<String>>? get errors;/// Present on `429`; same value as the `Retry-After` header.
+ int? get retryAfterSeconds;
 /// Create a copy of ProblemDto
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -30,20 +31,20 @@ $ProblemDtoCopyWith<ProblemDto> get copyWith => _$ProblemDtoCopyWithImpl<Problem
 @override
 bool operator ==(Object other) {
   final _this = this as ProblemDto;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ProblemDto&&(identical(other.type, _this.type) || other.type == _this.type)&&(identical(other.title, _this.title) || other.title == _this.title)&&(identical(other.status, _this.status) || other.status == _this.status)&&(identical(other.code, _this.code) || other.code == _this.code)&&(identical(other.detail, _this.detail) || other.detail == _this.detail)&&const DeepCollectionEquality().equals(other.errors, _this.errors));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is ProblemDto&&(identical(other.type, _this.type) || other.type == _this.type)&&(identical(other.title, _this.title) || other.title == _this.title)&&(identical(other.status, _this.status) || other.status == _this.status)&&(identical(other.code, _this.code) || other.code == _this.code)&&(identical(other.detail, _this.detail) || other.detail == _this.detail)&&const DeepCollectionEquality().equals(other.errors, _this.errors)&&(identical(other.retryAfterSeconds, _this.retryAfterSeconds) || other.retryAfterSeconds == _this.retryAfterSeconds));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as ProblemDto;
-  return Object.hash(runtimeType,_this.type,_this.title,_this.status,_this.code,_this.detail,const DeepCollectionEquality().hash(_this.errors));
+  return Object.hash(runtimeType,_this.type,_this.title,_this.status,_this.code,_this.detail,const DeepCollectionEquality().hash(_this.errors),_this.retryAfterSeconds);
 }
 
 @override
 String toString() {
   final _this = this as ProblemDto;
-  return 'ProblemDto(type: ${_this.type}, title: ${_this.title}, status: ${_this.status}, code: ${_this.code}, detail: ${_this.detail}, errors: ${_this.errors})';
+  return 'ProblemDto(type: ${_this.type}, title: ${_this.title}, status: ${_this.status}, code: ${_this.code}, detail: ${_this.detail}, errors: ${_this.errors}, retryAfterSeconds: ${_this.retryAfterSeconds})';
 }
 
 
@@ -54,7 +55,7 @@ abstract mixin class $ProblemDtoCopyWith<$Res>  {
   factory $ProblemDtoCopyWith(ProblemDto value, $Res Function(ProblemDto) _then) = _$ProblemDtoCopyWithImpl;
 @useResult
 $Res call({
- String type, String title, int status, String code, String? detail, Map<String, List<String>>? errors
+ String type, String title, int status, String code, String? detail, Map<String, List<String>>? errors, int? retryAfterSeconds
 });
 
 
@@ -71,7 +72,7 @@ class _$ProblemDtoCopyWithImpl<$Res>
 
 /// Create a copy of ProblemDto
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? type = null,Object? title = null,Object? status = null,Object? code = null,Object? detail = freezed,Object? errors = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? type = null,Object? title = null,Object? status = null,Object? code = null,Object? detail = freezed,Object? errors = freezed,Object? retryAfterSeconds = freezed,}) {
   return _then(ProblemDto(
 type: null == type ? _self.type : type // ignore: cast_nullable_to_non_nullable
 as String,title: null == title ? _self.title : title // ignore: cast_nullable_to_non_nullable
@@ -79,7 +80,8 @@ as String,status: null == status ? _self.status : status // ignore: cast_nullabl
 as int,code: null == code ? _self.code : code // ignore: cast_nullable_to_non_nullable
 as String,detail: freezed == detail ? _self.detail : detail // ignore: cast_nullable_to_non_nullable
 as String?,errors: freezed == errors ? _self.errors : errors // ignore: cast_nullable_to_non_nullable
-as Map<String, List<String>>?,
+as Map<String, List<String>>?,retryAfterSeconds: freezed == retryAfterSeconds ? _self.retryAfterSeconds : retryAfterSeconds // ignore: cast_nullable_to_non_nullable
+as int?,
   ));
 }
 
@@ -164,10 +166,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String type,  String title,  int status,  String code,  String? detail,  Map<String, List<String>>? errors)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String type,  String title,  int status,  String code,  String? detail,  Map<String, List<String>>? errors,  int? retryAfterSeconds)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _ProblemDto() when $default != null:
-return $default(_that.type,_that.title,_that.status,_that.code,_that.detail,_that.errors);case _:
+return $default(_that.type,_that.title,_that.status,_that.code,_that.detail,_that.errors,_that.retryAfterSeconds);case _:
   return orElse();
 
 }
@@ -185,10 +187,10 @@ return $default(_that.type,_that.title,_that.status,_that.code,_that.detail,_tha
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String type,  String title,  int status,  String code,  String? detail,  Map<String, List<String>>? errors)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String type,  String title,  int status,  String code,  String? detail,  Map<String, List<String>>? errors,  int? retryAfterSeconds)  $default,) {final _that = this;
 switch (_that) {
 case _ProblemDto():
-return $default(_that.type,_that.title,_that.status,_that.code,_that.detail,_that.errors);case _:
+return $default(_that.type,_that.title,_that.status,_that.code,_that.detail,_that.errors,_that.retryAfterSeconds);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -205,10 +207,10 @@ return $default(_that.type,_that.title,_that.status,_that.code,_that.detail,_tha
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String type,  String title,  int status,  String code,  String? detail,  Map<String, List<String>>? errors)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String type,  String title,  int status,  String code,  String? detail,  Map<String, List<String>>? errors,  int? retryAfterSeconds)?  $default,) {final _that = this;
 switch (_that) {
 case _ProblemDto() when $default != null:
-return $default(_that.type,_that.title,_that.status,_that.code,_that.detail,_that.errors);case _:
+return $default(_that.type,_that.title,_that.status,_that.code,_that.detail,_that.errors,_that.retryAfterSeconds);case _:
   return null;
 
 }
@@ -220,7 +222,7 @@ return $default(_that.type,_that.title,_that.status,_that.code,_that.detail,_tha
 @JsonSerializable()
 
 class _ProblemDto implements ProblemDto {
-  const _ProblemDto({required this.type, required this.title, required this.status, required this.code, this.detail,  Map<String, List<String>>? errors}): _errors = errors;
+  const _ProblemDto({required this.type, required this.title, required this.status, required this.code, this.detail,  Map<String, List<String>>? errors, this.retryAfterSeconds}): _errors = errors;
   factory _ProblemDto.fromJson(Map<String, dynamic> json) => _$ProblemDtoFromJson(json);
 
 @override final  String type;
@@ -237,6 +239,8 @@ class _ProblemDto implements ProblemDto {
   return EqualUnmodifiableMapView(value);
 }
 
+/// Present on `429`; same value as the `Retry-After` header.
+@override final  int? retryAfterSeconds;
 
 /// Create a copy of ProblemDto
 /// with the given fields replaced by the non-null parameter values.
@@ -251,18 +255,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _ProblemDto&&(identical(other.type, type) || other.type == type)&&(identical(other.title, title) || other.title == title)&&(identical(other.status, status) || other.status == status)&&(identical(other.code, code) || other.code == code)&&(identical(other.detail, detail) || other.detail == detail)&&const DeepCollectionEquality().equals(other.errors, _errors));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _ProblemDto&&(identical(other.type, type) || other.type == type)&&(identical(other.title, title) || other.title == title)&&(identical(other.status, status) || other.status == status)&&(identical(other.code, code) || other.code == code)&&(identical(other.detail, detail) || other.detail == detail)&&const DeepCollectionEquality().equals(other.errors, _errors)&&(identical(other.retryAfterSeconds, retryAfterSeconds) || other.retryAfterSeconds == retryAfterSeconds));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,type,title,status,code,detail,const DeepCollectionEquality().hash(_errors));
+    return Object.hash(runtimeType,type,title,status,code,detail,const DeepCollectionEquality().hash(_errors),retryAfterSeconds);
 }
 
 @override
 String toString() {
-    return 'ProblemDto(type: $type, title: $title, status: $status, code: $code, detail: $detail, errors: $errors)';
+    return 'ProblemDto(type: $type, title: $title, status: $status, code: $code, detail: $detail, errors: $errors, retryAfterSeconds: $retryAfterSeconds)';
 }
 
 
@@ -273,7 +277,7 @@ abstract mixin class _$ProblemDtoCopyWith<$Res> implements $ProblemDtoCopyWith<$
   factory _$ProblemDtoCopyWith(_ProblemDto value, $Res Function(_ProblemDto) _then) = __$ProblemDtoCopyWithImpl;
 @override @useResult
 $Res call({
- String type, String title, int status, String code, String? detail, Map<String, List<String>>? errors
+ String type, String title, int status, String code, String? detail, Map<String, List<String>>? errors, int? retryAfterSeconds
 });
 
 
@@ -290,7 +294,7 @@ class __$ProblemDtoCopyWithImpl<$Res>
 
 /// Create a copy of ProblemDto
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? type = null,Object? title = null,Object? status = null,Object? code = null,Object? detail = freezed,Object? errors = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? type = null,Object? title = null,Object? status = null,Object? code = null,Object? detail = freezed,Object? errors = freezed,Object? retryAfterSeconds = freezed,}) {
   return _then(_ProblemDto(
 type: null == type ? _self.type : type // ignore: cast_nullable_to_non_nullable
 as String,title: null == title ? _self.title : title // ignore: cast_nullable_to_non_nullable
@@ -298,7 +302,8 @@ as String,status: null == status ? _self.status : status // ignore: cast_nullabl
 as int,code: null == code ? _self.code : code // ignore: cast_nullable_to_non_nullable
 as String,detail: freezed == detail ? _self.detail : detail // ignore: cast_nullable_to_non_nullable
 as String?,errors: freezed == errors ? _self._errors : errors // ignore: cast_nullable_to_non_nullable
-as Map<String, List<String>>?,
+as Map<String, List<String>>?,retryAfterSeconds: freezed == retryAfterSeconds ? _self.retryAfterSeconds : retryAfterSeconds // ignore: cast_nullable_to_non_nullable
+as int?,
   ));
 }
 

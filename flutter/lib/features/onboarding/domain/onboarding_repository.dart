@@ -13,6 +13,9 @@ abstract interface class OnboardingRepository {
     required String code,
   });
 
+  /// The signed-in user's profile (`GET /me`).
+  Future<UserProfile> currentProfile();
+
   /// Stores the given decisions for the current policy version.
   Future<void> saveConsents(List<ConsentDecision> decisions);
 

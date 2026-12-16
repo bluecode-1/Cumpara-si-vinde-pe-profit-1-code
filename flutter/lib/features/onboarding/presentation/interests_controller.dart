@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:freezed_annotation/freezed_annotation.dart';
+import 'package:profitnet/core/diagnostics/app_logger.dart';
 import 'package:profitnet/core/error/app_error.dart';
+import 'package:profitnet/core/error/failure_handling.dart';
 import 'package:profitnet/core/session/session_controller.dart';
 import 'package:profitnet/features/onboarding/di/onboarding_providers.dart';
 import 'package:profitnet/features/onboarding/domain/onboarding_models.dart';
@@ -65,15 +67,23 @@ class InterestsController extends _$InterestsController {
     final OnboardingRepository repository = ref.read(
       onboardingRepositoryProvider,
     );
+    final AppLogger logger = ref.read(appLoggerProvider);
     try {
       final List<InterestCategory> categories = await repository
           .topLevelCategories();
       if (ref.mounted) {
         state = state.copyWith(categories: categories, loadError: null);
       }
-    } on AppError catch (error) {
+    } on Object catch (error, stackTrace) {
       if (ref.mounted) {
-        state = state.copyWith(loadError: error);
+        state = state.copyWith(
+          loadError: appErrorFrom(
+            error,
+            stackTrace,
+            logger: logger,
+            operation: 'interests_load',
+          ),
+        );
       }
     }
   }
@@ -88,13 +98,22 @@ class InterestsController extends _$InterestsController {
     final SessionController session = ref.read(
       sessionControllerProvider.notifier,
     );
+    final AppLogger logger = ref.read(appLoggerProvider);
     state = state.copyWith(isSubmitting: true, submitError: null);
     try {
       await repository.completeOnboarding(interestCategoryIds);
       await session.completeOnboarding();
-    } on AppError catch (error) {
+    } on Object catch (error, stackTrace) {
       if (ref.mounted) {
-        state = state.copyWith(isSubmitting: false, submitError: error);
+        state = state.copyWith(
+          isSubmitting: false,
+          submitError: appErrorFrom(
+            error,
+            stackTrace,
+            logger: logger,
+            operation: 'interests_complete',
+          ),
+        );
       }
     }
   }

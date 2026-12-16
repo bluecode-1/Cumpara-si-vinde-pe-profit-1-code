@@ -6,6 +6,8 @@ import 'package:profitnet/core/error/problem_dto.dart';
 
 /// Converts transport-level failures into [AppError].
 abstract final class AppErrorMapper {
+  static const String _retryAfterHeader = 'retry-after';
+
   /// Maps any error thrown by a Dio call.
   static AppError fromObject(Object error) => switch (error) {
     final AppError appError => appError,
@@ -21,26 +23,64 @@ abstract final class AppErrorMapper {
     }
     final Response<dynamic>? response = exception.response;
     if (response != null) {
-      return fromResponse(status: response.statusCode, body: response.data);
+      return fromResponse(
+        status: response.statusCode,
+        body: response.data,
+        retryAfterHeader: response.headers.value(_retryAfterHeader),
+      );
     }
     return switch (exception.type) {
-      DioExceptionType.connectionError ||
+      DioExceptionType.connectionError => const AppError.network(),
       DioExceptionType.connectionTimeout ||
       DioExceptionType.sendTimeout ||
-      DioExceptionType.receiveTimeout => const AppError.network(),
+      DioExceptionType.receiveTimeout => const AppError.timeout(),
       _ => const AppError.unknown(),
     };
   }
 
   /// Maps an error response. [body] may be a decoded JSON map or, when the
   /// transformer did not recognise the content type, the raw JSON text.
-  static AppError fromResponse({required int? status, required Object? body}) {
+  /// [retryAfterHeader] is the raw `Retry-After` header, if any.
+  static AppError fromResponse({
+    required int? status,
+    required Object? body,
+    String? retryAfterHeader,
+  }) {
     final ProblemDto? problem = _parseProblem(body);
-    if (problem == null) {
-      return AppError.unknown(status: status);
-    }
-    return AppError(code: problem.code, status: status ?? problem.status);
+    final int? effectiveStatus = status ?? problem?.status;
+    final String code = problem?.code ?? AppErrorCode.unknown;
+    final bool rateLimited =
+        code == AppErrorCode.rateLimited || effectiveStatus == 429;
+    // The header wins over the body; a rate-limited response that names no
+    // delay gets the shared default.
+    final int? retryAfter =
+        parseRetryAfterSeconds(retryAfterHeader) ??
+        _nonNegative(problem?.retryAfterSeconds) ??
+        (rateLimited ? AppError.defaultRetryAfterSeconds : null);
+    return AppError(
+      code: code,
+      status: effectiveStatus,
+      retryAfterSeconds: retryAfter,
+      fieldErrors: problem?.errors ?? const <String, List<String>>{},
+    );
   }
+
+  /// Parses the delta-seconds form of `Retry-After` (the only form the
+  /// contract uses). An HTTP-date, a negative or a malformed value yields
+  /// `null`.
+  static int? parseRetryAfterSeconds(String? header) {
+    if (header == null) {
+      return null;
+    }
+    final String value = header.trim();
+    if (!RegExp(r'^[0-9]{1,9}$').hasMatch(value)) {
+      return null;
+    }
+    return int.parse(value);
+  }
+
+  static int? _nonNegative(int? value) =>
+      value == null || value < 0 ? null : value;
 
   static ProblemDto? _parseProblem(Object? body) {
     try {

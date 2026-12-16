@@ -30,7 +30,7 @@ class PrimaryButton extends StatelessWidget {
                 dimension: 20,
                 child: CircularProgressIndicator.adaptive(
                   strokeWidth: 2,
-                  semanticsLabel: AppLocalizations.of(context).a11yLoading,
+                  semanticsLabel: AppLocalizations.of(context).loading,
                 ),
               )
             // The label wraps (and the button grows) at large text scales.

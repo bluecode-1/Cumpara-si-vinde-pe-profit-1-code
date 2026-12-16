@@ -45,7 +45,7 @@ final class ConsentsControllerProvider
 }
 
 String _$consentsControllerHash() =>
-    r'336235061d46a4cc2cc33c3a49f3c3a9d4eff23a';
+    r'2190dfd9a6bb9e94261fe072d00a95d0275e32fd';
 
 /// Step 4: collects the required and optional consents.
 

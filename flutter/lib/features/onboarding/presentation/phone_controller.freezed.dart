@@ -17,7 +17,9 @@ mixin _$PhoneState {
 
  bool get isSubmitting;/// The input failed local validation; no request was made.
  bool get isInvalidNumber;/// The request failed.
- AppError? get error;/// Set once the code has been sent: the screen moves on to Code.
+ AppError? get error;/// After a rate-limited answer: seconds until a code may be requested
+/// again. "Send code" stays disabled meanwhile (spec 7.3).
+ int get secondsUntilRetry;/// Set once the code has been sent: the screen moves on to Code.
  OtpChallenge? get sentChallenge;
 /// Create a copy of PhoneState
 /// with the given fields replaced by the non-null parameter values.
@@ -30,20 +32,20 @@ $PhoneStateCopyWith<PhoneState> get copyWith => _$PhoneStateCopyWithImpl<PhoneSt
 @override
 bool operator ==(Object other) {
   final _this = this as PhoneState;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is PhoneState&&(identical(other.isSubmitting, _this.isSubmitting) || other.isSubmitting == _this.isSubmitting)&&(identical(other.isInvalidNumber, _this.isInvalidNumber) || other.isInvalidNumber == _this.isInvalidNumber)&&(identical(other.error, _this.error) || other.error == _this.error)&&(identical(other.sentChallenge, _this.sentChallenge) || other.sentChallenge == _this.sentChallenge));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is PhoneState&&(identical(other.isSubmitting, _this.isSubmitting) || other.isSubmitting == _this.isSubmitting)&&(identical(other.isInvalidNumber, _this.isInvalidNumber) || other.isInvalidNumber == _this.isInvalidNumber)&&(identical(other.error, _this.error) || other.error == _this.error)&&(identical(other.secondsUntilRetry, _this.secondsUntilRetry) || other.secondsUntilRetry == _this.secondsUntilRetry)&&(identical(other.sentChallenge, _this.sentChallenge) || other.sentChallenge == _this.sentChallenge));
 }
 
 
 @override
 int get hashCode {
   final _this = this as PhoneState;
-  return Object.hash(runtimeType,_this.isSubmitting,_this.isInvalidNumber,_this.error,_this.sentChallenge);
+  return Object.hash(runtimeType,_this.isSubmitting,_this.isInvalidNumber,_this.error,_this.secondsUntilRetry,_this.sentChallenge);
 }
 
 @override
 String toString() {
   final _this = this as PhoneState;
-  return 'PhoneState(isSubmitting: ${_this.isSubmitting}, isInvalidNumber: ${_this.isInvalidNumber}, error: ${_this.error}, sentChallenge: ${_this.sentChallenge})';
+  return 'PhoneState(isSubmitting: ${_this.isSubmitting}, isInvalidNumber: ${_this.isInvalidNumber}, error: ${_this.error}, secondsUntilRetry: ${_this.secondsUntilRetry}, sentChallenge: ${_this.sentChallenge})';
 }
 
 
@@ -54,7 +56,7 @@ abstract mixin class $PhoneStateCopyWith<$Res>  {
   factory $PhoneStateCopyWith(PhoneState value, $Res Function(PhoneState) _then) = _$PhoneStateCopyWithImpl;
 @useResult
 $Res call({
- bool isSubmitting, bool isInvalidNumber, AppError? error, OtpChallenge? sentChallenge
+ bool isSubmitting, bool isInvalidNumber, AppError? error, int secondsUntilRetry, OtpChallenge? sentChallenge
 });
 
 
@@ -71,12 +73,13 @@ class _$PhoneStateCopyWithImpl<$Res>
 
 /// Create a copy of PhoneState
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? isSubmitting = null,Object? isInvalidNumber = null,Object? error = freezed,Object? sentChallenge = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? isSubmitting = null,Object? isInvalidNumber = null,Object? error = freezed,Object? secondsUntilRetry = null,Object? sentChallenge = freezed,}) {
   return _then(PhoneState(
 isSubmitting: null == isSubmitting ? _self.isSubmitting : isSubmitting // ignore: cast_nullable_to_non_nullable
 as bool,isInvalidNumber: null == isInvalidNumber ? _self.isInvalidNumber : isInvalidNumber // ignore: cast_nullable_to_non_nullable
 as bool,error: freezed == error ? _self.error : error // ignore: cast_nullable_to_non_nullable
-as AppError?,sentChallenge: freezed == sentChallenge ? _self.sentChallenge : sentChallenge // ignore: cast_nullable_to_non_nullable
+as AppError?,secondsUntilRetry: null == secondsUntilRetry ? _self.secondsUntilRetry : secondsUntilRetry // ignore: cast_nullable_to_non_nullable
+as int,sentChallenge: freezed == sentChallenge ? _self.sentChallenge : sentChallenge // ignore: cast_nullable_to_non_nullable
 as OtpChallenge?,
   ));
 }
@@ -174,10 +177,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( bool isSubmitting,  bool isInvalidNumber,  AppError? error,  OtpChallenge? sentChallenge)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( bool isSubmitting,  bool isInvalidNumber,  AppError? error,  int secondsUntilRetry,  OtpChallenge? sentChallenge)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _PhoneState() when $default != null:
-return $default(_that.isSubmitting,_that.isInvalidNumber,_that.error,_that.sentChallenge);case _:
+return $default(_that.isSubmitting,_that.isInvalidNumber,_that.error,_that.secondsUntilRetry,_that.sentChallenge);case _:
   return orElse();
 
 }
@@ -195,10 +198,10 @@ return $default(_that.isSubmitting,_that.isInvalidNumber,_that.error,_that.sentC
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( bool isSubmitting,  bool isInvalidNumber,  AppError? error,  OtpChallenge? sentChallenge)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( bool isSubmitting,  bool isInvalidNumber,  AppError? error,  int secondsUntilRetry,  OtpChallenge? sentChallenge)  $default,) {final _that = this;
 switch (_that) {
 case _PhoneState():
-return $default(_that.isSubmitting,_that.isInvalidNumber,_that.error,_that.sentChallenge);case _:
+return $default(_that.isSubmitting,_that.isInvalidNumber,_that.error,_that.secondsUntilRetry,_that.sentChallenge);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -215,10 +218,10 @@ return $default(_that.isSubmitting,_that.isInvalidNumber,_that.error,_that.sentC
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( bool isSubmitting,  bool isInvalidNumber,  AppError? error,  OtpChallenge? sentChallenge)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( bool isSubmitting,  bool isInvalidNumber,  AppError? error,  int secondsUntilRetry,  OtpChallenge? sentChallenge)?  $default,) {final _that = this;
 switch (_that) {
 case _PhoneState() when $default != null:
-return $default(_that.isSubmitting,_that.isInvalidNumber,_that.error,_that.sentChallenge);case _:
+return $default(_that.isSubmitting,_that.isInvalidNumber,_that.error,_that.secondsUntilRetry,_that.sentChallenge);case _:
   return null;
 
 }
@@ -229,8 +232,8 @@ return $default(_that.isSubmitting,_that.isInvalidNumber,_that.error,_that.sentC
 /// @nodoc
 
 
-class _PhoneState implements PhoneState {
-  const _PhoneState({this.isSubmitting = false, this.isInvalidNumber = false, this.error, this.sentChallenge});
+class _PhoneState extends PhoneState {
+  const _PhoneState({this.isSubmitting = false, this.isInvalidNumber = false, this.error, this.secondsUntilRetry = 0, this.sentChallenge}): super._();
   
 
 @override@JsonKey() final  bool isSubmitting;
@@ -238,6 +241,9 @@ class _PhoneState implements PhoneState {
 @override@JsonKey() final  bool isInvalidNumber;
 /// The request failed.
 @override final  AppError? error;
+/// After a rate-limited answer: seconds until a code may be requested
+/// again. "Send code" stays disabled meanwhile (spec 7.3).
+@override@JsonKey() final  int secondsUntilRetry;
 /// Set once the code has been sent: the screen moves on to Code.
 @override final  OtpChallenge? sentChallenge;
 
@@ -251,18 +257,18 @@ _$PhoneStateCopyWith<_PhoneState> get copyWith => __$PhoneStateCopyWithImpl<_Pho
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _PhoneState&&(identical(other.isSubmitting, isSubmitting) || other.isSubmitting == isSubmitting)&&(identical(other.isInvalidNumber, isInvalidNumber) || other.isInvalidNumber == isInvalidNumber)&&(identical(other.error, error) || other.error == error)&&(identical(other.sentChallenge, sentChallenge) || other.sentChallenge == sentChallenge));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _PhoneState&&(identical(other.isSubmitting, isSubmitting) || other.isSubmitting == isSubmitting)&&(identical(other.isInvalidNumber, isInvalidNumber) || other.isInvalidNumber == isInvalidNumber)&&(identical(other.error, error) || other.error == error)&&(identical(other.secondsUntilRetry, secondsUntilRetry) || other.secondsUntilRetry == secondsUntilRetry)&&(identical(other.sentChallenge, sentChallenge) || other.sentChallenge == sentChallenge));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,isSubmitting,isInvalidNumber,error,sentChallenge);
+    return Object.hash(runtimeType,isSubmitting,isInvalidNumber,error,secondsUntilRetry,sentChallenge);
 }
 
 @override
 String toString() {
-    return 'PhoneState(isSubmitting: $isSubmitting, isInvalidNumber: $isInvalidNumber, error: $error, sentChallenge: $sentChallenge)';
+    return 'PhoneState(isSubmitting: $isSubmitting, isInvalidNumber: $isInvalidNumber, error: $error, secondsUntilRetry: $secondsUntilRetry, sentChallenge: $sentChallenge)';
 }
 
 
@@ -273,7 +279,7 @@ abstract mixin class _$PhoneStateCopyWith<$Res> implements $PhoneStateCopyWith<$
   factory _$PhoneStateCopyWith(_PhoneState value, $Res Function(_PhoneState) _then) = __$PhoneStateCopyWithImpl;
 @override @useResult
 $Res call({
- bool isSubmitting, bool isInvalidNumber, AppError? error, OtpChallenge? sentChallenge
+ bool isSubmitting, bool isInvalidNumber, AppError? error, int secondsUntilRetry, OtpChallenge? sentChallenge
 });
 
 
@@ -290,12 +296,13 @@ class __$PhoneStateCopyWithImpl<$Res>
 
 /// Create a copy of PhoneState
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? isSubmitting = null,Object? isInvalidNumber = null,Object? error = freezed,Object? sentChallenge = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? isSubmitting = null,Object? isInvalidNumber = null,Object? error = freezed,Object? secondsUntilRetry = null,Object? sentChallenge = freezed,}) {
   return _then(_PhoneState(
 isSubmitting: null == isSubmitting ? _self.isSubmitting : isSubmitting // ignore: cast_nullable_to_non_nullable
 as bool,isInvalidNumber: null == isInvalidNumber ? _self.isInvalidNumber : isInvalidNumber // ignore: cast_nullable_to_non_nullable
 as bool,error: freezed == error ? _self.error : error // ignore: cast_nullable_to_non_nullable
-as AppError?,sentChallenge: freezed == sentChallenge ? _self.sentChallenge : sentChallenge // ignore: cast_nullable_to_non_nullable
+as AppError?,secondsUntilRetry: null == secondsUntilRetry ? _self.secondsUntilRetry : secondsUntilRetry // ignore: cast_nullable_to_non_nullable
+as int,sentChallenge: freezed == sentChallenge ? _self.sentChallenge : sentChallenge // ignore: cast_nullable_to_non_nullable
 as OtpChallenge?,
   ));
 }

@@ -152,6 +152,22 @@ void main() {
       );
     });
 
+    test('a server rejection of the name shows the length rule', () async {
+      when(() => harness.repository.updateDisplayName(any())).thenThrow(
+        const AppError(
+          code: AppErrorCode.validationFailed,
+          status: 422,
+          fieldErrors: <String, List<String>>{
+            'displayName': <String>['maxLength'],
+          },
+        ),
+      );
+
+      await controller().submit('Ioana');
+
+      expect(state(), const NameState(isInvalidLength: true));
+    });
+
     test('a failure is exposed; editing clears it', () async {
       when(() => harness.repository.updateDisplayName(any()))
           .thenThrow(const AppError.unknown(status: 500));
@@ -203,17 +219,19 @@ void main() {
       );
     });
 
-    for (final LocationResult result in const <LocationResult>[
-      LocationPermissionDenied(),
-      LocationUnavailable(),
-    ]) {
+    for (final (LocationResult result, LocationIssue issue)
+        in const <(LocationResult, LocationIssue)>[
+          (LocationPermissionDenied(), LocationIssue.denied),
+          (LocationPermissionDeniedForever(), LocationIssue.deniedForever),
+          (LocationUnavailable(), LocationIssue.unavailable),
+        ]) {
       test('${result.runtimeType}: nothing is sent, the user is pointed to '
           'the city list and is not blocked', () async {
         await start(result);
 
         await controller().useMyLocation();
 
-        expect(state(), const LocationState(isLocationDenied: true));
+        expect(state(), LocationState(issue: issue));
         verifyNever(() => harness.repository.saveConsents(any()));
         verifyNever(() => harness.repository.updateHomeLocation(any()));
 
@@ -230,6 +248,13 @@ void main() {
         );
       });
     }
+
+    test('after a permanent denial the app settings can be opened', () async {
+      await start(const LocationPermissionDeniedForever());
+      await controller().useMyLocation();
+      await controller().openSettings();
+      expect(harness.locationService.settingsOpened, 1);
+    });
 
     test('choosing a city does not ask for the device location', () async {
       await start(const LocationPermissionDenied());
@@ -360,6 +385,95 @@ void main() {
         (harness.session as SignedIn).pendingStep,
         OnboardingStep.interests,
       );
+    });
+  });
+
+  group('a failure that is not an AppError never leaves a step stuck '
+      'submitting (F-2)', () {
+    late Harness harness;
+
+    setUp(() => harness = Harness());
+
+    test('Consents: a storage failure after the request', () async {
+      await harness.signInAt(OnboardingStep.consents);
+      harness.container.listen(consentsControllerProvider, (_, _) {});
+      when(() => harness.repository.saveConsents(any()))
+          .thenAnswer((_) async {});
+      harness.progressStore.failWrites = true;
+      harness.container.read(consentsControllerProvider.notifier)
+        ..setGranted(ConsentPurpose.terms, granted: true)
+        ..setGranted(ConsentPurpose.privacy, granted: true);
+
+      await harness.container
+          .read(consentsControllerProvider.notifier)
+          .submit();
+
+      final ConsentsState state = harness.container.read(
+        consentsControllerProvider,
+      );
+      expect(state.isSubmitting, isFalse);
+      expect(state.error, const AppError.unknown());
+      expect(harness.logger.lines.single, contains('unexpected_failure'));
+    });
+
+    test('Name: an unexpected exception from the repository', () async {
+      await harness.signInAt(OnboardingStep.name);
+      harness.container.listen(nameControllerProvider, (_, _) {});
+      when(() => harness.repository.updateDisplayName(any()))
+          .thenThrow(StateError('boom'));
+
+      await harness.container
+          .read(nameControllerProvider.notifier)
+          .submit('Ioana');
+
+      expect(
+        harness.container.read(nameControllerProvider),
+        const NameState(error: AppError.unknown()),
+      );
+    });
+
+    test('Location: a database failure', () async {
+      harness = Harness(
+        location: const LocationFound(GeoPoint(lat: 45, lng: 25)),
+      );
+      await harness.signInAt(OnboardingStep.location);
+      harness.container.listen(locationControllerProvider, (_, _) {});
+      when(() => harness.repository.saveConsents(any()))
+          .thenAnswer((_) async {});
+      when(() => harness.repository.updateHomeLocation(any()))
+          .thenAnswer((_) async => _profile);
+      harness.progressStore.failWrites = true;
+
+      await harness.container
+          .read(locationControllerProvider.notifier)
+          .useMyLocation();
+
+      expect(
+        harness.container.read(locationControllerProvider),
+        const LocationState(error: AppError.unknown()),
+      );
+    });
+
+    test('Interests: load and completion failures', () async {
+      when(() => harness.repository.topLevelCategories())
+          .thenThrow(const FormatException('bad'));
+      when(() => harness.repository.completeOnboarding(any()))
+          .thenAnswer((_) async => _profile);
+      await harness.signInAt(OnboardingStep.interests);
+      harness.container.listen(interestsControllerProvider, (_, _) {});
+      await pumpEventQueue();
+      expect(
+        harness.container.read(interestsControllerProvider).loadError,
+        const AppError.unknown(),
+      );
+
+      harness.progressStore.failWrites = true;
+      await harness.container.read(interestsControllerProvider.notifier).skip();
+      final InterestsState state = harness.container.read(
+        interestsControllerProvider,
+      );
+      expect(state.isSubmitting, isFalse);
+      expect(state.submitError, const AppError.unknown());
     });
   });
 }

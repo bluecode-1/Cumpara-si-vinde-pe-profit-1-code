@@ -16,9 +16,15 @@ final class LocationFound extends LocationResult {
   final GeoPoint point;
 }
 
-/// The user declined the permission (now or permanently).
+/// The user declined the permission this time; it can be asked again.
 final class LocationPermissionDenied extends LocationResult {
   const LocationPermissionDenied();
+}
+
+/// The permission is denied for good: the system will not show the dialog
+/// again, only the app settings can change it.
+final class LocationPermissionDeniedForever extends LocationResult {
+  const LocationPermissionDeniedForever();
 }
 
 /// Permission is fine but no position could be obtained (location services
@@ -31,6 +37,11 @@ abstract interface class LocationService {
   /// Requests the permission if needed and returns the current position.
   /// Never throws.
   Future<LocationResult> currentLocation();
+
+  /// Opens the system settings page of the app, where the permission can
+  /// be granted after a permanent denial. Returns `false` when the page
+  /// could not be opened; never throws.
+  Future<bool> openAppSettings();
 }
 
 /// [LocationService] on the `geolocator` plugin. City-level accuracy is all
@@ -48,8 +59,10 @@ final class GeolocatorLocationService implements LocationService {
       if (permission == LocationPermission.denied) {
         permission = await _geolocator.requestPermission();
       }
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
+      if (permission == LocationPermission.deniedForever) {
+        return const LocationPermissionDeniedForever();
+      }
+      if (permission == LocationPermission.denied) {
         return const LocationPermissionDenied();
       }
       if (!await _geolocator.isLocationServiceEnabled()) {
@@ -67,7 +80,17 @@ final class GeolocatorLocationService implements LocationService {
     } on PermissionDeniedException {
       return const LocationPermissionDenied();
     } on Exception {
+      // Services switched off meanwhile, time-out, no fix, plugin failure.
       return const LocationUnavailable();
+    }
+  }
+
+  @override
+  Future<bool> openAppSettings() async {
+    try {
+      return await _geolocator.openAppSettings();
+    } on Exception {
+      return false;
     }
   }
 }

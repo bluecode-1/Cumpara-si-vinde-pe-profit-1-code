@@ -1,11 +1,12 @@
-import 'dart:async';
-
 import 'package:freezed_annotation/freezed_annotation.dart';
+import 'package:profitnet/core/diagnostics/app_logger.dart';
 import 'package:profitnet/core/error/app_error.dart';
+import 'package:profitnet/core/error/failure_handling.dart';
 import 'package:profitnet/core/session/session_controller.dart';
 import 'package:profitnet/features/onboarding/di/onboarding_providers.dart';
 import 'package:profitnet/features/onboarding/domain/onboarding_models.dart';
 import 'package:profitnet/features/onboarding/domain/onboarding_repository.dart';
+import 'package:profitnet/features/onboarding/presentation/deadline_countdown.dart';
 import 'package:profitnet/features/onboarding/presentation/pending_otp_challenge.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -33,33 +34,46 @@ abstract class CodeState with _$CodeState {
 
   bool get canResend =>
       secondsUntilResend == 0 && !isSubmitting && !isResending;
+
+  /// Whether a request is running; the code field is locked meanwhile.
+  bool get isBusy => isSubmitting || isResending;
 }
 
 /// Step 3: verifies the 6-digit code and owns the resend countdown.
 @riverpod
 class CodeController extends _$CodeController {
-  static final RegExp _sixDigits = RegExp(r'^\d{6}$');
+  static final RegExp _sixDigits = RegExp(r'^[0-9]{6}$');
 
-  Timer? _countdown;
+  late final DeadlineCountdown _resendCountdown = DeadlineCountdown((
+    int secondsLeft,
+  ) {
+    if (ref.mounted) {
+      state = state.copyWith(secondsUntilResend: secondsLeft);
+    }
+  });
 
   @override
   CodeState build() {
-    ref.onDispose(() => _countdown?.cancel());
+    ref.onDispose(_resendCountdown.cancel);
     final OtpChallenge? challenge = ref.read(pendingOtpChallengeProvider);
     if (challenge == null) {
       return const CodeState();
     }
-    _startCountdown();
     return CodeState(
       phone: challenge.phone,
-      secondsUntilResend: challenge.retryAfterSeconds,
+      secondsUntilResend: _resendCountdown.start(challenge.retryAfterSeconds),
     );
   }
 
-  /// Verifies [code]. Ignored unless it is exactly 6 digits.
+  /// Whether [code] is complete and may be submitted now.
+  bool canSubmit(String code) => !state.isBusy && _sixDigits.hasMatch(code);
+
+  /// Verifies [code]. Ignored unless it is exactly 6 digits and no request
+  /// is running. Called automatically at the 6th digit and again by the
+  /// "Continue" button or the keyboard action, e.g. after a network error.
   Future<void> submit(String code) async {
     final OtpChallenge? challenge = ref.read(pendingOtpChallengeProvider);
-    if (state.isSubmitting || challenge == null || !_sixDigits.hasMatch(code)) {
+    if (challenge == null || !canSubmit(code)) {
       return;
     }
     final OnboardingRepository repository = ref.read(
@@ -71,22 +85,31 @@ class CodeController extends _$CodeController {
     final PendingOtpChallenge pending = ref.read(
       pendingOtpChallengeProvider.notifier,
     );
+    final AppLogger logger = ref.read(appLoggerProvider);
     state = state.copyWith(isSubmitting: true, error: null);
     try {
       final VerifiedSession verified = await repository.verifyOtp(
         challengeId: challenge.challengeId,
         code: code,
       );
-      // Persists the tokens securely; the router reacts to the new session
-      // (Home if onboarding was completed before, Consents otherwise).
+      // Persists the tokens securely and forgets the saved phone number;
+      // the router reacts to the new session (Home if onboarding was
+      // completed before, Consents otherwise).
       await session.signIn(
         tokens: verified.tokens,
         displayName: verified.user.displayName,
         onboardingCompleted: verified.user.onboardingCompleted,
       );
       pending.clear();
-    } on AppError catch (error) {
-      _fail(error, retryAfterSeconds: challenge.retryAfterSeconds);
+    } on Object catch (error, stackTrace) {
+      _fail(
+        appErrorFrom(
+          error,
+          stackTrace,
+          logger: logger,
+          operation: 'code_submit',
+        ),
+      );
     }
   }
 
@@ -102,6 +125,7 @@ class CodeController extends _$CodeController {
     final PendingOtpChallenge pending = ref.read(
       pendingOtpChallengeProvider.notifier,
     );
+    final AppLogger logger = ref.read(appLoggerProvider);
     state = state.copyWith(isResending: true, error: null);
     try {
       final OtpChallenge renewed = await repository.requestOtp(challenge.phone);
@@ -111,19 +135,24 @@ class CodeController extends _$CodeController {
       }
       state = state.copyWith(
         isResending: false,
-        secondsUntilResend: renewed.retryAfterSeconds,
+        secondsUntilResend: _resendCountdown.start(renewed.retryAfterSeconds),
       );
-      _startCountdown();
-    } on AppError catch (error) {
-      _fail(error, retryAfterSeconds: challenge.retryAfterSeconds);
+    } on Object catch (error, stackTrace) {
+      _fail(
+        appErrorFrom(
+          error,
+          stackTrace,
+          logger: logger,
+          operation: 'code_resend',
+        ),
+      );
     }
   }
 
-  void _fail(AppError error, {required int retryAfterSeconds}) {
+  void _fail(AppError error) {
     if (!ref.mounted) {
       return;
     }
-    final bool rateLimited = error.code == AppErrorCode.rateLimited;
     state = state.copyWith(
       isSubmitting: false,
       isResending: false,
@@ -131,27 +160,11 @@ class CodeController extends _$CodeController {
       clearInputSignal: error.code == AppErrorCode.otpInvalid
           ? state.clearInputSignal + 1
           : state.clearInputSignal,
-      // Rate limiting keeps "Resend" blocked for a full countdown.
-      secondsUntilResend: rateLimited && state.secondsUntilResend == 0
-          ? retryAfterSeconds
+      // Rate limiting blocks "Resend" for the wait the server asked for
+      // (the shared 60 s default when it named none), spec 7.3.
+      secondsUntilResend: error.isRateLimited
+          ? _resendCountdown.start(error.retryAfterOrDefault)
           : state.secondsUntilResend,
     );
-    if (rateLimited) {
-      _startCountdown();
-    }
-  }
-
-  void _startCountdown() {
-    _countdown?.cancel();
-    _countdown = Timer.periodic(const Duration(seconds: 1), (Timer timer) {
-      if (!ref.mounted || state.secondsUntilResend <= 1) {
-        timer.cancel();
-      }
-      if (ref.mounted && state.secondsUntilResend > 0) {
-        state = state.copyWith(
-          secondsUntilResend: state.secondsUntilResend - 1,
-        );
-      }
-    });
   }
 }

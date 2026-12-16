@@ -44,7 +44,7 @@ final class HomeControllerProvider
   }
 }
 
-String _$homeControllerHash() => r'2d7f07398921e0b7bb8c12547b99ce5bb9590867';
+String _$homeControllerHash() => r'95447f055b3c39baeb56279812ffc6f18cbdff32';
 
 /// Placeholder Home: only knows how to log out.
 

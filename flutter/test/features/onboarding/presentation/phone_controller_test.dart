@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:profitnet/core/error/app_error.dart';
@@ -128,5 +129,91 @@ void main() {
       harness.container.read(phoneControllerProvider),
       const PhoneState(sentChallenge: _challenge),
     );
+  });
+
+  test('a code request remembers the number for a later resume '
+      '(spec 7.5)', () async {
+    when(() => harness.repository.requestOtp(any()))
+        .thenAnswer((_) async => _challenge);
+
+    await controller().submit('0712 345 678');
+
+    expect(harness.pendingPhoneStore.saved?.phone, '+40712345678');
+  });
+
+  test('a failed request does not remember the number', () async {
+    when(() => harness.repository.requestOtp(any()))
+        .thenThrow(const AppError.network());
+
+    await controller().submit('0712345678');
+
+    expect(harness.pendingPhoneStore.saved, isNull);
+  });
+
+  test('RATE_LIMITED blocks submitting for Retry-After seconds (X-6)', () {
+    fakeAsync((FakeAsync async) {
+      final Harness local = Harness();
+      local.container.listen<PhoneState>(
+        phoneControllerProvider,
+        (PhoneState? _, PhoneState _) {},
+      );
+      final PhoneController notifier = local.container.read(
+        phoneControllerProvider.notifier,
+      );
+      PhoneState current() => local.container.read(phoneControllerProvider);
+      when(() => local.repository.requestOtp(any())).thenThrow(
+        const AppError(
+          code: 'RATE_LIMITED',
+          status: 429,
+          retryAfterSeconds: 20,
+        ),
+      );
+
+      unawaited(notifier.submit('0712345678'));
+      async.flushMicrotasks();
+      expect(current().secondsUntilRetry, 20);
+      expect(current().canSubmit, isFalse);
+
+      // Editing the number neither lifts the block nor hides the message.
+      notifier.inputChanged();
+      expect(current().secondsUntilRetry, 20);
+      expect(current().error?.isRateLimited, isTrue);
+
+      unawaited(notifier.submit('0712345678'));
+      async.flushMicrotasks();
+      verify(() => local.repository.requestOtp(any())).called(1);
+
+      async.elapse(const Duration(seconds: 19));
+      expect(current().canSubmit, isFalse);
+      async.elapse(const Duration(seconds: 1));
+      expect(current().canSubmit, isTrue);
+      expect(current().error, isNull);
+      expect(async.periodicTimerCount, 0);
+    });
+  });
+
+  test('RATE_LIMITED without Retry-After waits the 60 s default', () {
+    fakeAsync((FakeAsync async) {
+      final Harness local = Harness();
+      local.container.listen<PhoneState>(
+        phoneControllerProvider,
+        (PhoneState? _, PhoneState _) {},
+      );
+      when(() => local.repository.requestOtp(any()))
+          .thenThrow(const AppError(code: 'RATE_LIMITED', status: 429));
+
+      unawaited(
+        local.container
+            .read(phoneControllerProvider.notifier)
+            .submit('0712345678'),
+      );
+      async.flushMicrotasks();
+
+      expect(
+        local.container.read(phoneControllerProvider).secondsUntilRetry,
+        AppError.defaultRetryAfterSeconds,
+      );
+      async.elapse(const Duration(seconds: 60));
+    });
   });
 }

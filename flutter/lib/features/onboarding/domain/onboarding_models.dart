@@ -4,9 +4,6 @@ import 'package:profitnet/core/security/auth_tokens.dart';
 
 part 'onboarding_models.freezed.dart';
 
-/// Version of the legal documents the user consents to during onboarding.
-const String policyVersion = '2026-11';
-
 /// A code sent by SMS that is waiting to be confirmed.
 @freezed
 abstract class OtpChallenge with _$OtpChallenge {

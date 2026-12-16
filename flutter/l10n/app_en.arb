@@ -46,5 +46,13 @@
   "errorNetwork": "No internet connection. Check your network and try again.",
   "errorGeneric": "Something went wrong. Try again.",
   "actionRetry": "Try again",
-  "a11yLoading": "Loading"
+  "loading": "Loading",
+  "locationUnavailable": "We could not determine your location. You can choose your city from the list.",
+  "consentTermsLink": "Read the Terms and Conditions",
+  "consentPrivacyLink": "Read the Privacy Policy",
+  "actionOpenSettings": "Open settings",
+  "errorServer": "The server is not responding right now. Try again a little later.",
+  "errorTimeout": "The connection took too long. Try again.",
+  "errorSessionExpired": "Your session has expired. Sign in again.",
+  "errorValidation": "Check the details you entered and try again."
 }

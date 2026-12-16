@@ -48,7 +48,7 @@ final class InterestsControllerProvider
 }
 
 String _$interestsControllerHash() =>
-    r'38f9d3b06662b6065b831b0a149715be033359d7';
+    r'79790e3bd2897d9eef07f2a9d36fc5334b3cda8e';
 
 /// Step 7: optional multi-selection of top-level categories; finishing (or
 /// skipping) completes onboarding.

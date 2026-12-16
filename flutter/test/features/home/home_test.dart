@@ -1,10 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:profitnet/core/database/drift_pending_phone_store.dart';
 import 'package:profitnet/core/database/drift_session_progress_store.dart';
 import 'package:profitnet/core/error/app_error.dart';
 import 'package:profitnet/core/security/auth_tokens.dart';
 import 'package:profitnet/core/security/token_store.dart';
+import 'package:profitnet/core/session/pending_phone_store.dart';
 import 'package:profitnet/core/session/session_controller.dart';
 import 'package:profitnet/core/session/session_progress_store.dart';
 import 'package:profitnet/core/session/session_state.dart';
@@ -32,6 +34,9 @@ void main() {
         logoutRepositoryProvider.overrideWithValue(repository),
         tokenStoreProvider.overrideWithValue(tokenStore),
         sessionProgressStoreProvider.overrideWithValue(progressStore),
+        pendingPhoneStoreProvider.overrideWithValue(
+          InMemoryPendingPhoneStore(),
+        ),
       ],
     );
     await container
@@ -74,6 +79,20 @@ void main() {
   test('logout clears the local session even when the server cannot be '
       'reached', () async {
     when(() => repository.logout()).thenThrow(const AppError.network());
+    container.listen(homeControllerProvider, (_, _) {});
+
+    await container.read(homeControllerProvider.notifier).logout();
+
+    expect(
+      container.read(sessionControllerProvider),
+      const SessionState.signedOut(),
+    );
+    expect(await tokenStore.read(), isNull);
+  });
+
+  test('logout clears the local session even on an unexpected failure '
+      '(F-2)', () async {
+    when(() => repository.logout()).thenThrow(StateError('boom'));
     container.listen(homeControllerProvider, (_, _) {});
 
     await container.read(homeControllerProvider.notifier).logout();

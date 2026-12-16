@@ -32,7 +32,7 @@ class HomeScreen extends ConsumerWidget {
                   dimension: 20,
                   child: CircularProgressIndicator.adaptive(
                     strokeWidth: 2,
-                    semanticsLabel: l10n.a11yLoading,
+                    semanticsLabel: l10n.loading,
                   ),
                 )
               : Padding(

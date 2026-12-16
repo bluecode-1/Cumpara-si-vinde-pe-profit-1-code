@@ -98,4 +98,33 @@ void main() {
       }
     });
   });
+
+  group('start-up location (spec 7.5)', () {
+    test('Phone when signed out with a recently saved number', () {
+      expect(
+        initialLocation(
+          session: const SessionState.signedOut(),
+          resumePhone: '+40712345678',
+        ),
+        AppRoutes.phone,
+      );
+    });
+
+    test('Welcome otherwise', () {
+      expect(
+        initialLocation(
+          session: const SessionState.signedOut(),
+          resumePhone: null,
+        ),
+        AppRoutes.welcome,
+      );
+      expect(
+        initialLocation(
+          session: const SessionState.signedIn(displayName: 'Ioana'),
+          resumePhone: '+40712345678',
+        ),
+        AppRoutes.welcome,
+      );
+    });
+  });
 }

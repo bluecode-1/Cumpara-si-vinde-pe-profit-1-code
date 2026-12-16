@@ -56,7 +56,15 @@
   "errorNetwork": "Nu există conexiune la internet. Verifică rețeaua și încearcă din nou.",
   "errorGeneric": "Ceva nu a mers. Încearcă din nou.",
   "actionRetry": "Reîncearcă",
-  "@actionRetry": { "description": "Flutter-only: retry button shown when the category list fails to load." },
-  "a11yLoading": "Se încarcă",
-  "@a11yLoading": { "description": "Flutter-only: screen reader label for progress indicators." }
+  "@actionRetry": { "description": "Retry button, e.g. when the category list fails to load." },
+  "loading": "Se încarcă",
+  "@loading": { "description": "Screen reader label for progress indicators." },
+  "locationUnavailable": "Nu am putut afla locația. Poți alege orașul din listă.",
+  "consentTermsLink": "Citește Termenii și condițiile",
+  "consentPrivacyLink": "Citește Politica de confidențialitate",
+  "actionOpenSettings": "Deschide setările",
+  "errorServer": "Serverul nu răspunde momentan. Încearcă din nou puțin mai târziu.",
+  "errorTimeout": "Conexiunea a durat prea mult. Încearcă din nou.",
+  "errorSessionExpired": "Sesiunea a expirat. Intră din nou în cont.",
+  "errorValidation": "Verifică datele introduse și încearcă din nou."
 }

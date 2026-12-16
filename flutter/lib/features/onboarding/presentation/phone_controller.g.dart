@@ -44,7 +44,7 @@ final class PhoneControllerProvider
   }
 }
 
-String _$phoneControllerHash() => r'1472ef5e37fe671560faeaaa4c37a6f27f2ba407';
+String _$phoneControllerHash() => r'a58058df6aa46af1b188f1bba4e7de5bdbcc354f';
 
 /// Step 2: validates the number and requests the SMS code.
 

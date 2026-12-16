@@ -13,6 +13,9 @@ abstract class ProblemDto with _$ProblemDto {
     required String code,
     String? detail,
     Map<String, List<String>>? errors,
+
+    /// Present on `429`; same value as the `Retry-After` header.
+    int? retryAfterSeconds,
   }) = _ProblemDto;
 
   factory ProblemDto.fromJson(Map<String, dynamic> json) =>

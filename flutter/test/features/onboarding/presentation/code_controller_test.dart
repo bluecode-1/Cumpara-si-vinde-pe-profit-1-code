@@ -253,8 +253,9 @@ void main() {
       unawaited(notifier.resend());
       async.flushMicrotasks();
 
+      // No Retry-After: the shared 60 s default (spec 7.3).
       expect(current().error, _rateLimited);
-      expect(current().secondsUntilResend, 30);
+      expect(current().secondsUntilResend, 60);
       expect(current().canResend, isFalse);
       expect(current().clearInputSignal, 0);
 
@@ -263,19 +264,108 @@ void main() {
       async.flushMicrotasks();
       verify(() => local.repository.requestOtp(any())).called(1);
 
-      async.elapse(const Duration(seconds: 30));
+      async.elapse(const Duration(seconds: 59));
+      expect(current().canResend, isFalse);
+      async.elapse(const Duration(seconds: 1));
       expect(current().canResend, isTrue);
     });
   });
 
-  test('RATE_LIMITED while verifying keeps the running countdown', () async {
-    whenVerify(() async => throw _rateLimited);
+  test('RATE_LIMITED while verifying blocks resend for the Retry-After '
+      'wait', () async {
+    const AppError limited = AppError(
+      code: 'RATE_LIMITED',
+      status: 429,
+      retryAfterSeconds: 90,
+    );
+    whenVerify(() async => throw limited);
 
     await controller().submit('123456');
 
-    expect(state().error, _rateLimited);
-    expect(state().secondsUntilResend, 30);
+    expect(state().error, limited);
+    expect(state().secondsUntilResend, 90);
     expect(state().canResend, isFalse);
+    expect(state().isSubmitting, isFalse);
+  });
+
+  test('the field is locked and nothing can be submitted while a request '
+      'runs (X-6)', () async {
+    final Completer<VerifiedSession> verified = Completer<VerifiedSession>();
+    whenVerify(() => verified.future);
+
+    expect(controller().canSubmit('123456'), isTrue);
+    expect(controller().canSubmit('12345'), isFalse);
+    unawaited(controller().submit('123456'));
+    await Future<void>.delayed(Duration.zero);
+
+    expect(state().isBusy, isTrue);
+    expect(controller().canSubmit('123456'), isFalse);
+    // A second submit while the first one runs is ignored.
+    await controller().submit('123456');
+    verify(
+      () => harness.repository.verifyOtp(
+        challengeId: any(named: 'challengeId'),
+        code: any(named: 'code'),
+      ),
+    ).called(1);
+
+    verified.complete(_verified(onboardingCompleted: false));
+    await pumpEventQueue();
+    expect(harness.session, isA<SignedIn>());
+  });
+
+  test('the field is locked while a new code is requested (X-6)', () {
+    fakeAsync((FakeAsync async) {
+      final Harness local = Harness();
+      final Completer<OtpChallenge> renewed = Completer<OtpChallenge>();
+      when(() => local.repository.requestOtp(any()))
+          .thenAnswer((_) => renewed.future);
+      local.container
+          .read(pendingOtpChallengeProvider.notifier)
+          .set(_challenge);
+      local.container.listen<CodeState>(
+        codeControllerProvider,
+        (CodeState? _, CodeState _) {},
+      );
+      final CodeController notifier = local.container.read(
+        codeControllerProvider.notifier,
+      );
+      CodeState current() => local.container.read(codeControllerProvider);
+
+      async.elapse(const Duration(seconds: 30));
+      unawaited(notifier.resend());
+      async.flushMicrotasks();
+
+      expect(current().isResending, isTrue);
+      expect(current().isBusy, isTrue);
+      expect(notifier.canSubmit('123456'), isFalse);
+
+      renewed.complete(_challenge);
+      async.flushMicrotasks();
+      expect(current().isBusy, isFalse);
+      expect(notifier.canSubmit('123456'), isTrue);
+    });
+  });
+
+  test('the countdown follows the clock, not the number of ticks (X-6)', () {
+    fakeAsync((FakeAsync async) {
+      final Harness local = Harness();
+      local.container
+          .read(pendingOtpChallengeProvider.notifier)
+          .set(_challenge);
+      local.container.listen<CodeState>(
+        codeControllerProvider,
+        (CodeState? _, CodeState _) {},
+      );
+      CodeState current() => local.container.read(codeControllerProvider);
+
+      // Time passes without the timer firing (e.g. the app was paused):
+      // the next tick shows the real remaining time.
+      async.elapse(const Duration(milliseconds: 500));
+      expect(current().secondsUntilResend, 30);
+      async.elapse(const Duration(seconds: 10));
+      expect(current().secondsUntilResend, inInclusiveRange(19, 20));
+    });
   });
 
   test('without a pending challenge nothing is sent', () async {

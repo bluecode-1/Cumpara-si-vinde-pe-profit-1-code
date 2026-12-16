@@ -170,5 +170,31 @@ class AppLocalizationsEn extends AppLocalizations {
   String get actionRetry => 'Try again';
 
   @override
-  String get a11yLoading => 'Loading';
+  String get loading => 'Loading';
+
+  @override
+  String get locationUnavailable =>
+      'We could not determine your location. You can choose your city from the list.';
+
+  @override
+  String get consentTermsLink => 'Read the Terms and Conditions';
+
+  @override
+  String get consentPrivacyLink => 'Read the Privacy Policy';
+
+  @override
+  String get actionOpenSettings => 'Open settings';
+
+  @override
+  String get errorServer =>
+      'The server is not responding right now. Try again a little later.';
+
+  @override
+  String get errorTimeout => 'The connection took too long. Try again.';
+
+  @override
+  String get errorSessionExpired => 'Your session has expired. Sign in again.';
+
+  @override
+  String get errorValidation => 'Check the details you entered and try again.';
 }

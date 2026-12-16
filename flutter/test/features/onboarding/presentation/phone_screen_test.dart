@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:profitnet/core/error/app_error.dart';
+import 'package:profitnet/core/session/resume_phone.dart';
 import 'package:profitnet/features/onboarding/domain/onboarding_models.dart';
 import 'package:profitnet/features/onboarding/presentation/phone_screen.dart';
 
@@ -151,6 +152,42 @@ void main() {
     await submit(tester, '0712345678');
 
     expect(find.text(ro.errorRateLimited), findsOneWidget);
+  });
+
+  testWidgets('during a RATE_LIMITED wait "Send code" is disabled (X-6)', (
+    WidgetTester tester,
+  ) async {
+    when(() => harness.repository.requestOtp(any())).thenThrow(
+      const AppError(code: 'RATE_LIMITED', status: 429, retryAfterSeconds: 5),
+    );
+    await pump(tester);
+
+    await submit(tester, '0712345678');
+    await tapText(tester, ro.phoneCta);
+    await tester.pump();
+    verify(() => harness.repository.requestOtp(any())).called(1);
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    expect(find.text(ro.errorRateLimited), findsNothing);
+    when(() => harness.repository.requestOtp(any()))
+        .thenAnswer((_) async => _challenge);
+    await tapText(tester, ro.phoneCta);
+    await tester.pumpAndSettle();
+    expect(codeSentCalls, 1);
+  });
+
+  testWidgets('a number saved in the last 24 hours is filled in (spec 7.5)', (
+    WidgetTester tester,
+  ) async {
+    harness.container.read(resumePhoneProvider.notifier).set('+40712345678');
+    await pumpScreen(
+      tester,
+      PhoneScreen(onCodeSent: () => codeSentCalls++),
+      container: harness.container,
+    );
+
+    expect(find.text('0712345678'), findsOneWidget);
   });
 
   testWidgets('only digits, spaces and + can be typed', (

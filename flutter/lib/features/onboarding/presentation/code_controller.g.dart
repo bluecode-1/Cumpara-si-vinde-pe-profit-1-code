@@ -44,7 +44,7 @@ final class CodeControllerProvider
   }
 }
 
-String _$codeControllerHash() => r'29c533ad77a5ff157b646c15a4c46d8fd0108c8f';
+String _$codeControllerHash() => r'd37f534fb4b06156e9bdb4bfe171981c4312ebcb';
 
 /// Step 3: verifies the 6-digit code and owns the resend countdown.
 

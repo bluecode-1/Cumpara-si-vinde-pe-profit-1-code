@@ -5,6 +5,7 @@ import 'package:profitnet/core/error/problem_dto.dart';
 import 'package:profitnet/core/model/geo_point.dart';
 import 'package:profitnet/core/model/money.dart';
 import 'package:profitnet/core/network/token_pair_dto.dart';
+import 'package:profitnet/core/security/auth_tokens.dart';
 import 'package:profitnet/features/onboarding/data/dto/auth_session_dto.dart';
 import 'package:profitnet/features/onboarding/data/dto/category_dto.dart';
 import 'package:profitnet/features/onboarding/data/dto/consent_dto.dart';
@@ -52,7 +53,13 @@ void main() {
       expect(dto.accessToken, 'fixture.access.token.2');
       expect(dto.refreshToken, 'fixture-refresh-token-2');
       expect(dto.expiresInSeconds, 900);
-      expect(dto.toTokens().accessToken, 'fixture.access.token.2');
+      final DateTime receivedAt = DateTime.utc(2026, 12, 16, 10);
+      final AuthTokens tokens = dto.toTokens(receivedAt: receivedAt);
+      expect(tokens.accessToken, 'fixture.access.token.2');
+      expect(
+        tokens.accessTokenExpiresAt,
+        receivedAt.add(const Duration(seconds: 900)),
+      );
     },
     'categories.200.json': () {
       final List<CategoryDto> dtos = fixtureList('categories.200.json')
@@ -143,6 +150,7 @@ void main() {
       );
       expect(dto.code, 'RATE_LIMITED');
       expect(dto.status, 429);
+      expect(dto.retryAfterSeconds, 60);
     },
   };
 

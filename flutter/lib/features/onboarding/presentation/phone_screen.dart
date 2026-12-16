@@ -5,6 +5,7 @@ import 'package:profitnet/core/design/widgets/error_message.dart';
 import 'package:profitnet/core/design/widgets/primary_button.dart';
 import 'package:profitnet/core/design/widgets/step_scaffold.dart';
 import 'package:profitnet/core/error/error_messages.dart';
+import 'package:profitnet/core/session/resume_phone.dart';
 import 'package:profitnet/features/onboarding/domain/phone_number_normalizer.dart';
 import 'package:profitnet/features/onboarding/presentation/phone_controller.dart';
 import 'package:profitnet/l10n/app_localizations.dart';
@@ -22,6 +23,16 @@ class PhoneScreen extends ConsumerStatefulWidget {
 
 class _PhoneScreenState extends ConsumerState<PhoneScreen> {
   final TextEditingController _input = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    // Reopened after the app was closed before the code was entered.
+    final String? saved = ref.read(resumePhoneProvider);
+    if (saved != null) {
+      _input.text = PhoneNumberNormalizer.toNational(saved);
+    }
+  }
 
   @override
   void dispose() {
@@ -66,7 +77,8 @@ class _PhoneScreenState extends ConsumerState<PhoneScreen> {
         PrimaryButton(
           label: l10n.phoneCta,
           isLoading: state.isSubmitting,
-          onPressed: _submit,
+          // Disabled while a rate-limit wait runs.
+          onPressed: state.canSubmit ? _submit : null,
         ),
       ],
       children: <Widget>[

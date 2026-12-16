@@ -169,5 +169,33 @@ class AppLocalizationsRo extends AppLocalizations {
   String get actionRetry => 'Reîncearcă';
 
   @override
-  String get a11yLoading => 'Se încarcă';
+  String get loading => 'Se încarcă';
+
+  @override
+  String get locationUnavailable =>
+      'Nu am putut afla locația. Poți alege orașul din listă.';
+
+  @override
+  String get consentTermsLink => 'Citește Termenii și condițiile';
+
+  @override
+  String get consentPrivacyLink => 'Citește Politica de confidențialitate';
+
+  @override
+  String get actionOpenSettings => 'Deschide setările';
+
+  @override
+  String get errorServer =>
+      'Serverul nu răspunde momentan. Încearcă din nou puțin mai târziu.';
+
+  @override
+  String get errorTimeout => 'Conexiunea a durat prea mult. Încearcă din nou.';
+
+  @override
+  String get errorSessionExpired =>
+      'Sesiunea a expirat. Intră din nou în cont.';
+
+  @override
+  String get errorValidation =>
+      'Verifică datele introduse și încearcă din nou.';
 }

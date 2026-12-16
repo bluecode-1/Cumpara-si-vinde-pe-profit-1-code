@@ -369,17 +369,65 @@ abstract class AppLocalizations {
   /// **'Ceva nu a mers. Încearcă din nou.'**
   String get errorGeneric;
 
-  /// Flutter-only: retry button shown when the category list fails to load.
+  /// Retry button, e.g. when the category list fails to load.
   ///
   /// In ro, this message translates to:
   /// **'Reîncearcă'**
   String get actionRetry;
 
-  /// Flutter-only: screen reader label for progress indicators.
+  /// Screen reader label for progress indicators.
   ///
   /// In ro, this message translates to:
   /// **'Se încarcă'**
-  String get a11yLoading;
+  String get loading;
+
+  /// No description provided for @locationUnavailable.
+  ///
+  /// In ro, this message translates to:
+  /// **'Nu am putut afla locația. Poți alege orașul din listă.'**
+  String get locationUnavailable;
+
+  /// No description provided for @consentTermsLink.
+  ///
+  /// In ro, this message translates to:
+  /// **'Citește Termenii și condițiile'**
+  String get consentTermsLink;
+
+  /// No description provided for @consentPrivacyLink.
+  ///
+  /// In ro, this message translates to:
+  /// **'Citește Politica de confidențialitate'**
+  String get consentPrivacyLink;
+
+  /// No description provided for @actionOpenSettings.
+  ///
+  /// In ro, this message translates to:
+  /// **'Deschide setările'**
+  String get actionOpenSettings;
+
+  /// No description provided for @errorServer.
+  ///
+  /// In ro, this message translates to:
+  /// **'Serverul nu răspunde momentan. Încearcă din nou puțin mai târziu.'**
+  String get errorServer;
+
+  /// No description provided for @errorTimeout.
+  ///
+  /// In ro, this message translates to:
+  /// **'Conexiunea a durat prea mult. Încearcă din nou.'**
+  String get errorTimeout;
+
+  /// No description provided for @errorSessionExpired.
+  ///
+  /// In ro, this message translates to:
+  /// **'Sesiunea a expirat. Intră din nou în cont.'**
+  String get errorSessionExpired;
+
+  /// No description provided for @errorValidation.
+  ///
+  /// In ro, this message translates to:
+  /// **'Verifică datele introduse și încearcă din nou.'**
+  String get errorValidation;
 }
 
 class _AppLocalizationsDelegate

@@ -1,11 +1,15 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:profitnet/core/database/drift_pending_phone_store.dart';
 import 'package:profitnet/core/database/drift_session_progress_store.dart';
+import 'package:profitnet/core/diagnostics/app_logger.dart';
 import 'package:profitnet/core/location/location_service.dart';
+import 'package:profitnet/core/platform/link_opener.dart';
 import 'package:profitnet/core/security/auth_tokens.dart';
 import 'package:profitnet/core/security/token_store.dart';
 import 'package:profitnet/core/session/onboarding_step.dart';
+import 'package:profitnet/core/session/pending_phone_store.dart';
 import 'package:profitnet/core/session/session_controller.dart';
 import 'package:profitnet/core/session/session_progress_store.dart';
 import 'package:profitnet/core/session/session_state.dart';
@@ -29,15 +33,21 @@ final class Harness {
 
   final MockOnboardingRepository repository = MockOnboardingRepository();
   final InMemoryTokenStore tokenStore = InMemoryTokenStore();
-  final InMemorySessionProgressStore progressStore =
-      InMemorySessionProgressStore();
+  final FailingProgressStore progressStore = FailingProgressStore();
+  final InMemoryPendingPhoneStore pendingPhoneStore =
+      InMemoryPendingPhoneStore();
+  final RecordingLogger logger = RecordingLogger();
   final FakeLocationService locationService;
+  final FakeLinkOpener linkOpener = FakeLinkOpener();
 
   List<Override> get overrides => <Override>[
     onboardingRepositoryProvider.overrideWithValue(repository),
     tokenStoreProvider.overrideWithValue(tokenStore),
     sessionProgressStoreProvider.overrideWithValue(progressStore),
+    pendingPhoneStoreProvider.overrideWithValue(pendingPhoneStore),
     locationServiceProvider.overrideWithValue(locationService),
+    appLoggerProvider.overrideWithValue(logger),
+    linkOpenerProvider.overrideWithValue(linkOpener),
   ];
 
   late final ProviderContainer container = ProviderContainer.test(
@@ -59,4 +69,26 @@ final class Harness {
     );
     await controller.advanceTo(step);
   }
+}
+
+/// In-memory progress store whose writes can be made to fail, like a full
+/// or corrupt database.
+final class FailingProgressStore implements SessionProgressStore {
+  final InMemorySessionProgressStore _store = InMemorySessionProgressStore();
+
+  bool failWrites = false;
+
+  @override
+  Future<SessionProgress?> read() => _store.read();
+
+  @override
+  Future<void> write(SessionProgress progress) async {
+    if (failWrites) {
+      throw StateError('database is locked');
+    }
+    return _store.write(progress);
+  }
+
+  @override
+  Future<void> clear() => _store.clear();
 }

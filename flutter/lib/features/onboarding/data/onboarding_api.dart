@@ -33,6 +33,12 @@ final class OnboardingApi {
     return AuthSessionDto.fromJson(response.data!);
   }
 
+  Future<MeDto> getMe() async {
+    final Response<Map<String, dynamic>> response = await _dio
+        .get<Map<String, dynamic>>('/me');
+    return MeDto.fromJson(response.data!);
+  }
+
   Future<MeDto> updateMe(MeUpdateDto body) async {
     final Response<Map<String, dynamic>> response = await _dio
         .patch<Map<String, dynamic>>('/me', data: body.toJson());

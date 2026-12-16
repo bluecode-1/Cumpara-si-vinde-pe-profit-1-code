@@ -5,13 +5,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:profitnet/core/design/livada_tokens.dart';
 import 'package:profitnet/core/design/widgets/error_message.dart';
+import 'package:profitnet/core/design/widgets/primary_button.dart';
 import 'package:profitnet/core/design/widgets/step_scaffold.dart';
 import 'package:profitnet/core/error/app_error.dart';
 import 'package:profitnet/core/error/error_messages.dart';
 import 'package:profitnet/features/onboarding/presentation/code_controller.dart';
 import 'package:profitnet/l10n/app_localizations.dart';
 
-/// Step 3: the 6-digit SMS code. Submits automatically at the 6th digit.
+/// Step 3: the 6-digit SMS code. Submits automatically at the 6th digit;
+/// the "Continue" button and the keyboard's Done action submit again, e.g.
+/// after a network or rate-limit error (spec 7.4). Restoring the screen
+/// never submits by itself.
 class CodeScreen extends ConsumerStatefulWidget {
   const CodeScreen({super.key});
 
@@ -31,6 +35,9 @@ class _CodeScreenState extends ConsumerState<CodeScreen> {
     _focus.dispose();
     super.dispose();
   }
+
+  void _submit() =>
+      unawaited(ref.read(codeControllerProvider.notifier).submit(_input.text));
 
   @override
   Widget build(BuildContext context) {
@@ -58,12 +65,31 @@ class _CodeScreenState extends ConsumerState<CodeScreen> {
       showBackButton: true,
       title: l10n.codeTitle,
       subtitle: l10n.codeSubtitle(state.phone),
+      actions: <Widget>[
+        // Rebuilt as the digits change: enabled with 6 digits and no
+        // request running.
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: _input,
+          builder: (BuildContext context, TextEditingValue value, Widget? _) =>
+              PrimaryButton(
+                label: l10n.actionContinue,
+                isLoading: state.isSubmitting,
+                onPressed:
+                    ref
+                        .read(codeControllerProvider.notifier)
+                        .canSubmit(value.text)
+                    ? _submit
+                    : null,
+              ),
+        ),
+      ],
       children: <Widget>[
         TextField(
           controller: _input,
           focusNode: _focus,
           autofocus: true,
-          readOnly: state.isSubmitting,
+          // Locked while verifying or re-sending.
+          readOnly: state.isBusy,
           keyboardType: TextInputType.number,
           textInputAction: TextInputAction.done,
           autofillHints: const <String>[AutofillHints.oneTimeCode],
@@ -84,14 +110,15 @@ class _CodeScreenState extends ConsumerState<CodeScreen> {
               );
             }
           },
+          onSubmitted: (_) => _submit(),
         ),
         const SizedBox(height: LivadaSpacing.md),
-        if (state.isSubmitting || state.isResending)
+        if (state.isResending)
           Center(
             child: Padding(
               padding: const EdgeInsets.all(LivadaSpacing.sm),
               child: CircularProgressIndicator.adaptive(
-                semanticsLabel: l10n.a11yLoading,
+                semanticsLabel: l10n.loading,
               ),
             ),
           )

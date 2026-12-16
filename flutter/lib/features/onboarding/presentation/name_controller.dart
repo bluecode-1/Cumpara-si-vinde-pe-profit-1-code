@@ -1,5 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
+import 'package:profitnet/core/diagnostics/app_logger.dart';
 import 'package:profitnet/core/error/app_error.dart';
+import 'package:profitnet/core/error/failure_handling.dart';
 import 'package:profitnet/core/session/onboarding_step.dart';
 import 'package:profitnet/core/session/session_controller.dart';
 import 'package:profitnet/features/onboarding/di/onboarding_providers.dart';
@@ -25,6 +27,9 @@ abstract class NameState with _$NameState {
 /// Step 5: validates and saves the display name.
 @riverpod
 class NameController extends _$NameController {
+  /// The `MeUpdate` field validated on this step.
+  static const String displayNameField = 'displayName';
+
   @override
   NameState build() => const NameState();
 
@@ -49,6 +54,7 @@ class NameController extends _$NameController {
     final SessionController session = ref.read(
       sessionControllerProvider.notifier,
     );
+    final AppLogger logger = ref.read(appLoggerProvider);
     state = const NameState(isSubmitting: true);
     try {
       final UserProfile profile = await repository.updateDisplayName(name);
@@ -56,9 +62,19 @@ class NameController extends _$NameController {
         OnboardingStep.location,
         displayName: profile.displayName,
       );
-    } on AppError catch (error) {
+    } on Object catch (error, stackTrace) {
+      final AppError appError = appErrorFrom(
+        error,
+        stackTrace,
+        logger: logger,
+        operation: 'name_submit',
+      );
       if (ref.mounted) {
-        state = NameState(error: error);
+        // A server-side rejection of the name itself is shown as the same
+        // length rule the client checks (spec 7.8).
+        state = appError.hasFieldError(displayNameField)
+            ? const NameState(isInvalidLength: true)
+            : NameState(error: appError);
       }
     }
   }

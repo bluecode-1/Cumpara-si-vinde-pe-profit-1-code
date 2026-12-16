@@ -1,5 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
+import 'package:profitnet/core/diagnostics/app_logger.dart';
 import 'package:profitnet/core/error/app_error.dart';
+import 'package:profitnet/core/error/failure_handling.dart';
 import 'package:profitnet/core/location/location_service.dart';
 import 'package:profitnet/core/model/geo_point.dart';
 import 'package:profitnet/core/session/onboarding_step.dart';
@@ -14,14 +16,26 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 part 'location_controller.freezed.dart';
 part 'location_controller.g.dart';
 
+/// Why the device location could not be used (spec 7.7).
+enum LocationIssue {
+  /// The permission was declined; it can be asked again.
+  denied,
+
+  /// The permission was declined for good: only the app settings help.
+  deniedForever,
+
+  /// Permission is fine but there is no position (services off, time-out).
+  unavailable,
+}
+
 @freezed
 abstract class LocationState with _$LocationState {
   const factory LocationState({
     @Default(false) bool isBusy,
 
-    /// The device location could not be used (permission denied or no fix):
-    /// the screen points the user to the city list.
-    @Default(false) bool isLocationDenied,
+    /// Set when the device location could not be used: the screen explains
+    /// why and points the user to the city list.
+    LocationIssue? issue,
     AppError? error,
   }) = _LocationState;
 }
@@ -46,20 +60,28 @@ class LocationController extends _$LocationController {
     final SessionController session = ref.read(
       sessionControllerProvider.notifier,
     );
+    final AppLogger logger = ref.read(appLoggerProvider);
     state = const LocationState(isBusy: true);
     final LocationResult result = await locationService.currentLocation();
-    if (result is! LocationFound) {
+    final LocationIssue? issue = switch (result) {
+      LocationFound() => null,
+      LocationPermissionDenied() => LocationIssue.denied,
+      LocationPermissionDeniedForever() => LocationIssue.deniedForever,
+      LocationUnavailable() => LocationIssue.unavailable,
+    };
+    if (result is! LocationFound || issue != null) {
       if (ref.mounted) {
-        state = const LocationState(isLocationDenied: true);
+        state = LocationState(issue: issue);
       }
       return;
     }
     await _save(
       repository,
       session,
+      logger,
       result.point,
       recordLocationConsent: true,
-      keepDeniedHint: false,
+      keepIssue: null,
     );
   }
 
@@ -68,23 +90,29 @@ class LocationController extends _$LocationController {
     if (state.isBusy) {
       return;
     }
-    final bool keepDeniedHint = state.isLocationDenied;
+    final LocationIssue? keepIssue = state.issue;
     state = state.copyWith(isBusy: true, error: null);
     await _save(
       ref.read(onboardingRepositoryProvider),
       ref.read(sessionControllerProvider.notifier),
+      ref.read(appLoggerProvider),
       city.location,
       recordLocationConsent: false,
-      keepDeniedHint: keepDeniedHint,
+      keepIssue: keepIssue,
     );
   }
+
+  /// Opens the app's system settings, after a permanent denial.
+  Future<void> openSettings() =>
+      ref.read(locationServiceProvider).openAppSettings();
 
   Future<void> _save(
     OnboardingRepository repository,
     SessionController session,
+    AppLogger logger,
     GeoPoint point, {
     required bool recordLocationConsent,
-    required bool keepDeniedHint,
+    required LocationIssue? keepIssue,
   }) async {
     try {
       if (recordLocationConsent) {
@@ -95,9 +123,17 @@ class LocationController extends _$LocationController {
       // Only the ~1 km area leaves the device, never the exact position.
       await repository.updateHomeLocation(roundForPrivacy(point));
       await session.advanceTo(OnboardingStep.interests);
-    } on AppError catch (error) {
+    } on Object catch (error, stackTrace) {
       if (ref.mounted) {
-        state = LocationState(isLocationDenied: keepDeniedHint, error: error);
+        state = LocationState(
+          issue: keepIssue,
+          error: appErrorFrom(
+            error,
+            stackTrace,
+            logger: logger,
+            operation: 'location_save',
+          ),
+        );
       }
     }
   }

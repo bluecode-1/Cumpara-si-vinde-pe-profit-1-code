@@ -60,8 +60,46 @@ kept in memory. It is installed only when the flag is set **and** the build
 is not a release build (`kReleaseMode` guard), so the code is tree-shaken out
 of release builds.
 
-Against a real backend: `--dart-define=API_BASE_URL=https://.../v1`
-(default: the staging placeholder host).
+## Build configuration
+
+Everything environment-specific comes from `--dart-define`
+(`lib/core/config/release_config.dart`, `lib/core/config/legal_config.dart`):
+
+| Define | Meaning | Default |
+| --- | --- | --- |
+| `API_BASE_URL` | Base URL of the API, `https://…/v1` | staging placeholder host |
+| `CERTIFICATE_PINS` | Comma-separated SPKI pins, `sha256/<base64 of SHA-256(SubjectPublicKeyInfo)>`; at least two (current key + backup) | none |
+| `ALLOW_UNPINNED_RELEASE` | `true` lets a release build start without pins | `false` |
+| `LEGAL_TERMS_URL`, `LEGAL_PRIVACY_URL` | Documents opened from the Consents step | placeholder pages |
+| `POLICY_VERSION` | Sent with every consent decision | `2026-11` |
+| `FAKE_API` | Demo mode, see above (ignored in release builds) | `false` |
+
+A release build refuses to start (a `StateError` from `bootstrap()`, before
+any network use) when the API URL is not absolute HTTPS, a pin is malformed,
+the host is the `.example` placeholder or fewer than two pins are given.
+`ALLOW_UNPINNED_RELEASE=true` skips the last two checks; it exists so CI can
+check that a release build compiles, not for shipping. The same rules can be checked before building:
+
+```sh
+dart run tool/check_release_config.dart \
+  --api-base-url=https://api.example.ro/v1 \
+  --certificate-pins=sha256/AAA…=,sha256/BBB…= \
+  [--allow-unpinned-release]
+```
+
+Each input can also be given as `-D<NAME>=…` or as an environment variable of
+the same name. Exit code 0: fit for release; 1: not; 64: usage error. Run
+without inputs it fails, like the app would.
+
+Pins are checked against the server's leaf certificate (the only certificate
+`dart:io` exposes), so pin the leaf key and a backup key, not an intermediate
+or root CA. Obtain one with:
+
+```sh
+openssl s_client -connect api.example.ro:443 </dev/null 2>/dev/null \
+  | openssl x509 -pubkey -noout | openssl pkey -pubin -outform der \
+  | openssl dgst -sha256 -binary | base64
+```
 
 ## Tests
 
@@ -72,8 +110,8 @@ Against a real backend: `--dart-define=API_BASE_URL=https://.../v1`
 
 ## Not done yet
 
-- Certificate pinning is wired (`CertificatePinning`) but disabled: real
-  SHA-256 pins can only be added once the production domain exists.
+- No real pins exist yet: they can only be added once the production domain
+  exists (see Build configuration).
 - `assets/fixtures` is declared as a regular asset, so the JSON files are
   packaged in release builds too (the code that serves them is not). They
   only contain placeholder data; remove the asset entry or move to flavors

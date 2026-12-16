@@ -2,28 +2,28 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:profitnet/core/error/app_error.dart';
+import 'package:profitnet/core/network/retry_interceptor.dart';
 import 'package:profitnet/core/security/auth_tokens.dart';
-import 'package:profitnet/core/security/token_store.dart';
+import 'package:profitnet/core/security/session_tokens.dart';
 
-/// Exchanges a refresh token for a new pair (`POST /auth/refresh`).
-typedef TokenRefresher = Future<AuthTokens> Function(String refreshToken);
-
-/// Re-sends a request through the client the interceptor is installed on.
-typedef RequestRetrier = Future<Response<dynamic>> Function(
-  RequestOptions options,
-);
-
-/// Attaches the access token to authenticated requests and recovers from a
-/// 401 with exactly one token refresh, shared by all concurrent requests,
-/// followed by one retry of each failed request.
+/// Attaches the access token to authenticated requests and keeps it fresh
+/// (spec 7.1):
 ///
-/// When the server rejects the refresh the session is cleared (the router
-/// then sends the user back to Welcome). A refresh that fails without a
-/// response (no connectivity) keeps the session: the user is not logged out
-/// for being offline.
+///  * a token that expires within a minute is refreshed *before* the
+///    request, so an expiry does not cost a failed round trip;
+///  * a 401 triggers exactly one refresh, shared by all concurrent
+///    requests, followed by one retry of each failed request;
+///  * the session is cleared (the router then sends the user back to
+///    Welcome) only when the server rejects the refresh token, or when the
+///    retried request is answered with 401 again. Any other refresh failure
+///    (offline, 5xx, 429, unreadable answer) keeps the session and fails
+///    the request with that error.
+///
+/// The tokens themselves live in [SessionTokens], which also guarantees
+/// that a refresh in flight cannot undo a logout.
 final class AuthInterceptor extends Interceptor {
   AuthInterceptor({
-    required this._tokenStore,
+    required this._session,
     required this._refresh,
     required this._retry,
     required this._onSessionExpired,
@@ -39,13 +39,10 @@ final class AuthInterceptor extends Interceptor {
   static Options public() =>
       Options(extra: <String, Object?>{requiresAuthKey: false});
 
-  final TokenStore _tokenStore;
+  final SessionTokens _session;
   final TokenRefresher _refresh;
   final RequestRetrier _retry;
   final Future<void> Function() _onSessionExpired;
-
-  /// The refresh currently running, if any (single flight).
-  Future<AuthTokens?>? _refreshInFlight;
 
   @override
   Future<void> onRequest(
@@ -56,12 +53,23 @@ final class AuthInterceptor extends Interceptor {
       return handler.next(options);
     }
     try {
-      // Do not send a token that is known to be about to be replaced.
-      final Future<AuthTokens?>? pending = _refreshInFlight;
-      if (pending != null) {
-        await pending.catchError((Object _) => null);
+      // Waits for a refresh in flight: do not send a token that is known
+      // to be about to be replaced.
+      AuthTokens? tokens = await _session.readSettled();
+      if (tokens != null && _session.needsProactiveRefresh(tokens)) {
+        try {
+          tokens = await _session.refresh(
+            _refresh,
+            staleAccessToken: tokens.accessToken,
+            onRejected: _onSessionExpired,
+          );
+          if (tokens == null) {
+            return handler.reject(_sessionExpired(options));
+          }
+        } on Object {
+          // Transient failure: the current token may still be accepted.
+        }
       }
-      final AuthTokens? tokens = await _tokenStore.read();
       if (tokens != null) {
         options.headers[_authorization] = 'Bearer ${tokens.accessToken}';
       }
@@ -83,16 +91,22 @@ final class AuthInterceptor extends Interceptor {
     ErrorInterceptorHandler handler,
   ) async {
     final RequestOptions options = err.requestOptions;
-    final bool recoverable =
-        err.response?.statusCode == 401 &&
-        _requiresAuth(options) &&
-        options.extra[_retriedKey] != true;
-    if (!recoverable) {
+    if (err.response?.statusCode != 401 || !_requiresAuth(options)) {
       return handler.next(err);
     }
     try {
-      final AuthTokens? tokens = await _freshTokens(
-        rejectedAccessToken: _bearerToken(options),
+      if (options.extra[_retriedKey] == true) {
+        // The freshly refreshed token was refused as well: this session
+        // cannot be repaired from here.
+        await _expireIfCurrent(_bearerToken(options));
+        return handler.next(
+          err.copyWith(error: const AppError.sessionExpired()),
+        );
+      }
+      final AuthTokens? tokens = await _session.refresh(
+        _refresh,
+        staleAccessToken: _bearerToken(options),
+        onRejected: _onSessionExpired,
       );
       if (tokens == null) {
         return handler.next(
@@ -102,10 +116,12 @@ final class AuthInterceptor extends Interceptor {
       options.extra[_retriedKey] = true;
       options.headers[_authorization] = 'Bearer ${tokens.accessToken}';
       handler.resolve(await _retry(options));
-    } on DioException catch (retryError) {
-      handler.next(retryError);
+    } on DioException catch (failure) {
+      // Either the refresh failed for a transient reason or the retry
+      // failed; the retry already went through every interceptor.
+      handler.reject(failure);
     } on Object catch (error, stackTrace) {
-      handler.next(
+      handler.reject(
         DioException(
           requestOptions: options,
           error: error,
@@ -115,44 +131,21 @@ final class AuthInterceptor extends Interceptor {
     }
   }
 
-  /// Returns tokens newer than [rejectedAccessToken], refreshing if needed,
-  /// or `null` when there is no session any more.
-  Future<AuthTokens?> _freshTokens({
-    required String? rejectedAccessToken,
-  }) async {
-    final Future<AuthTokens?>? pending = _refreshInFlight;
-    if (pending != null) {
-      return pending;
+  /// Clears the session, unless it has already been replaced by a newer
+  /// one than the request was sent with.
+  Future<void> _expireIfCurrent(String? rejectedAccessToken) async {
+    final AuthTokens? current = await _session.read();
+    if (current == null || current.accessToken != rejectedAccessToken) {
+      return;
     }
-    final AuthTokens? current = await _tokenStore.read();
-    if (current == null) {
-      return null;
-    }
-    if (rejectedAccessToken != null &&
-        current.accessToken != rejectedAccessToken) {
-      // Another request already refreshed while this one was in flight.
-      return current;
-    }
-    // Re-check after the await above: a concurrent caller may have started.
-    return _refreshInFlight ??= _runRefresh(current.refreshToken)
-        .whenComplete(() => _refreshInFlight = null);
+    await _session.clear();
+    await _onSessionExpired();
   }
 
-  Future<AuthTokens?> _runRefresh(String refreshToken) async {
-    try {
-      final AuthTokens tokens = await _refresh(refreshToken);
-      await _tokenStore.write(tokens);
-      return tokens;
-    } on DioException catch (error) {
-      if (error.response == null) {
-        // Transport failure: the refresh token may still be valid.
-        rethrow;
-      }
-      await _tokenStore.clear();
-      await _onSessionExpired();
-      return null;
-    }
-  }
+  static DioException _sessionExpired(RequestOptions options) => DioException(
+    requestOptions: options,
+    error: const AppError.sessionExpired(),
+  );
 
   static bool _requiresAuth(RequestOptions options) =>
       options.extra[requiresAuthKey] != false;

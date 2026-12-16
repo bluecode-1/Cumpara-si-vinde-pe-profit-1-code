@@ -35,9 +35,12 @@ class LocationScreen extends ConsumerWidget {
     final AppError? error = state.error;
     final String? message = error != null
         ? messageForError(l10n, error)
-        : state.isLocationDenied
-        ? l10n.locationDenied
-        : null;
+        : switch (state.issue) {
+            LocationIssue.denied ||
+            LocationIssue.deniedForever => l10n.locationDenied,
+            LocationIssue.unavailable => l10n.locationUnavailable,
+            null => null,
+          };
 
     return StepScaffold(
       title: l10n.locationTitle,
@@ -67,6 +70,18 @@ class LocationScreen extends ConsumerWidget {
           ),
         ),
         ErrorMessage(message),
+        // After a permanent refusal only the system settings can grant the
+        // permission (spec 7.7).
+        if (state.issue == LocationIssue.deniedForever)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              onPressed: state.isBusy
+                  ? null
+                  : ref.read(locationControllerProvider.notifier).openSettings,
+              child: Text(l10n.actionOpenSettings),
+            ),
+          ),
       ],
     );
   }
