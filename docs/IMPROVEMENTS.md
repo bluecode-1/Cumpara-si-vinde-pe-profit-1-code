@@ -216,30 +216,37 @@ Each item has an ID so it can be referenced in issues and commits. Severity: **H
 
 ## 4. Flutter (`flutter/`)
 
+> **Status (section 4):** F-1..F-16 implemented in commit `2eb7608`; F-1, F-2, F-4, F-6 (header), F-7, F-8 and F-9 (deadline) were already done in section 1 and gained extra tests. Notes:
+> - F-3: release signing comes from `android/key.properties` or `PROFITNET_KEYSTORE_*` env vars; without them a release build fails unless `profitnet.allowDebugSigning=true` (CI smoke builds only). No flavours; environments use `--dart-define`.
+> - F-6: syncing the account `locale` via `PATCH /me` is not done on any platform (spec 7.2 requires only the header).
+> - F-15: launcher icons and splash are not done, because `design/` has no artwork yet.
+> - F-16: core keeps only a string step key; the `OnboardingStep` enum lives in the onboarding feature.
+> - Not verified here: iOS build (project file, `InfoPlist.strings`, `PrivacyInfo.xcprivacy`) and the integration test on a device.
+
 ### High
 
-- [ ] **F-1. The app can hang on the launch screen.** `session_controller.dart:24-39,65-72`: `restore()` swallows a read error and calls `signOut()`, which has `try/finally` but no catch. If clearing also throws, `runApp` is never reached (`bootstrap.dart:12`). Make `restore()` catch everything and always start the app.
-- [ ] **F-2. A storage failure leaves every step stuck on a spinner.** All controllers catch only `AppError`, but the same `try` awaits secure-storage and database writes that throw other types (`code_controller.dart:75-90`, `consents_controller.dart:69-82`, `name_controller.dart:53-63`, `location_controller.dart:89-102`, `interests_controller.dart:92-99`, `home_controller.dart:34-40`). Wrap persistence errors into `AppError` or add a catch-all.
+- [x] **F-1. The app can hang on the launch screen.** `session_controller.dart:24-39,65-72`: `restore()` swallows a read error and calls `signOut()`, which has `try/finally` but no catch. If clearing also throws, `runApp` is never reached (`bootstrap.dart:12`). Make `restore()` catch everything and always start the app.
+- [x] **F-2. A storage failure leaves every step stuck on a spinner.** All controllers catch only `AppError`, but the same `try` awaits secure-storage and database writes that throw other types (`code_controller.dart:75-90`, `consents_controller.dart:69-82`, `name_controller.dart:53-63`, `location_controller.dart:89-102`, `interests_controller.dart:92-99`, `home_controller.dart:34-40`). Wrap persistence errors into `AppError` or add a catch-all.
 
 ### Medium
 
-- [ ] **F-3. The Android release build is signed with the debug key** (`flutter/android/app/build.gradle.kts:34-36`). The namespace `ro.profitnet.profitnet` also differs from the application id `ro.profitnet.app`. Add a real signing config and flavours.
-- [ ] **F-4. The token pair is stored under two keys, non-atomically** (`token_store.dart:47-50`). A crash between writes pairs a new access token with an old refresh token, which later triggers family revocation. Store one JSON value.
-- [ ] **F-5. Fixture JSON ships in release bundles** (`pubspec.yaml:47-50`). The fake interceptor itself is correctly excluded.
-- [ ] **F-6. `Accept-Language` is never sent** and `locale` is not synced (`dio_provider.dart:48-55`). English users get Romanian category names.
-- [ ] **F-7. No global error handling** (`bootstrap.dart:9-19`): no `FlutterError.onError`, `PlatformDispatcher.onError` or zone guard.
-- [ ] **F-8. Generated code is committed with no freshness check.** 47 `*.g.dart`/`*.freezed.dart` files plus l10n output. Verify in CI or stop committing them.
+- [x] **F-3. The Android release build is signed with the debug key** (`flutter/android/app/build.gradle.kts:34-36`). The namespace `ro.profitnet.profitnet` also differs from the application id `ro.profitnet.app`. Add a real signing config and flavours.
+- [x] **F-4. The token pair is stored under two keys, non-atomically** (`token_store.dart:47-50`). A crash between writes pairs a new access token with an old refresh token, which later triggers family revocation. Store one JSON value.
+- [x] **F-5. Fixture JSON ships in release bundles** (`pubspec.yaml:47-50`). The fake interceptor itself is correctly excluded.
+- [x] **F-6. `Accept-Language` is never sent** and `locale` is not synced (`dio_provider.dart:48-55`). English users get Romanian category names.
+- [x] **F-7. No global error handling** (`bootstrap.dart:9-19`): no `FlutterError.onError`, `PlatformDispatcher.onError` or zone guard.
+- [x] **F-8. Generated code is committed with no freshness check.** 47 `*.g.dart`/`*.freezed.dart` files plus l10n output. Verify in CI or stop committing them.
 
 ### Low
 
-- [ ] **F-9.** The resend countdown counts timer ticks, so it stalls in the background *(unverified at runtime)*; input is not locked while resending.
-- [ ] **F-10.** `ref.read` after an async gap in `location_screen.dart:19-28`; the wrong button shows the spinner at `:46-52`.
-- [ ] **F-11.** Secure storage uses default Android options and there are no data-extraction rules *(defaults unverified)*.
-- [ ] **F-12.** Drift has only `onCreate`; add schema dumps and migration tests before the second table.
-- [ ] **F-13.** Localisation: the iOS location usage string is Romanian-only; `codeResendIn` has no plural form; `ConsentPurpose.location` maps to an empty label.
-- [ ] **F-14.** Test gaps: token store, location permission mapping, pinning, bootstrap, storage-failure paths; integration test covers the happy path only.
-- [ ] **F-15.** Release hardening not wired: `--obfuscate --split-debug-info`, launcher icons, splash, iOS privacy manifest.
-- [ ] **F-16.** `OnboardingStep` lives in `core/session`, so features must edit core to add steps.
+- [x] **F-9.** The resend countdown counts timer ticks, so it stalls in the background *(unverified at runtime)*; input is not locked while resending.
+- [x] **F-10.** `ref.read` after an async gap in `location_screen.dart:19-28`; the wrong button shows the spinner at `:46-52`.
+- [x] **F-11.** Secure storage uses default Android options and there are no data-extraction rules *(defaults unverified)*.
+- [x] **F-12.** Drift has only `onCreate`; add schema dumps and migration tests before the second table.
+- [x] **F-13.** Localisation: the iOS location usage string is Romanian-only; `codeResendIn` has no plural form; `ConsentPurpose.location` maps to an empty label.
+- [x] **F-14.** Test gaps: token store, location permission mapping, pinning, bootstrap, storage-failure paths; integration test covers the happy path only.
+- [x] **F-15.** Release hardening not wired: `--obfuscate --split-debug-info`, launcher icons, splash, iOS privacy manifest.
+- [x] **F-16.** `OnboardingStep` lives in `core/session`, so features must edit core to add steps.
 
 ---
 
