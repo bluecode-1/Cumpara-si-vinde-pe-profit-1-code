@@ -113,20 +113,37 @@ Each item has an ID so it can be referenced in issues and commits. Severity: **H
 
 ## 2. API contract and architecture
 
+> **Status (2026-12-18): implemented in the contract and docs.** `api/openapi.yaml` grew from 84 to 107 operations. `tools/check_contract.py` now enforces the error-response rules and fails on unused components. The onboarding operations the clients use only gained optional fields and error responses.
+>
+> Decisions taken as defaults; reopen any that do not fit:
+> - **Escrow:** a funded meetup with no handover is refunded after 7 days (or 48 h after the meeting); the seller is paid 24 h after handover, a window in which the buyer can dispute.
+> - **Payment safeguards:** a rolling payout reserve for new sellers; chargebacks are recovered from future payouts (needs legal and Stripe confirmation).
+> - **Account recovery:** an extra check (email code or identity verification) for payouts and phone, email or account changes; restricted access for an account dormant 12 months that signs in on a new device.
+> - **Policy:** minimum age 18 (enforced from API v0.2); RON-only for the MVP.
+> - **Certificates:** our own certificate key kept across renewals, an offline backup key, and pins that expire 12 months after each app release.
+>
+> **Client follow-ups** the contract now implies, all listed in `docs/03-model-date.md` §6:
+> - privacy notice on the Phone screen;
+> - 18+ checkbox;
+> - `installationId` and app attestation;
+> - new OTP errors;
+> - hub tickets;
+> - screens for the extra check, sessions, blocking, disputes and appeals.
+
 ### High
 
-- [ ] **A-1. Wanted requests expose the requester's exact location.** `Wanted` reuses `WantedInput` through `allOf` (`api/openapi.yaml:2089-2112`), so the input `GeoPoint` is returned verbatim by `searchWanted`. Listings return a rounded `approximateLocation`; Wanted does not. Split input and output schemas and add `location_public` to the data model.
+- [x] **A-1. Wanted requests expose the requester's exact location.** `Wanted` reuses `WantedInput` through `allOf` (`api/openapi.yaml:2089-2112`), so the input `GeoPoint` is returned verbatim by `searchWanted`. Listings return a rounded `approximateLocation`; Wanted does not. Split input and output schemas and add `location_public` to the data model.
 
-- [ ] **A-2. Phone OTP is the only account factor, with no recovery or step-up.** Whoever controls the number (SIM swap, recycled number) controls the account, including payout setup. There is no change-phone endpoint, session list or "log out everywhere". Require step-up for payout, phone and email changes, and add those endpoints.
+- [x] **A-2. Phone OTP is the only account factor, with no recovery or step-up.** Whoever controls the number (SIM swap, recycled number) controls the account, including payout setup. There is no change-phone endpoint, session list or "log out everywhere". Require step-up for payout, phone and email changes, and add those endpoints.
 
-- [ ] **A-3. OTP abuse protection is unspecified** (`openapi.yaml:54-104`).
+- [x] **A-3. OTP abuse protection is unspecified** (`openapi.yaml:54-104`).
   - `phone` has no pattern.
   - No installation id, app attestation or captcha field, so SMS pumping is unmitigated.
   - The 202 response has no challenge expiry.
   - `verifyOtp` documents no attempt limit and no 422/429, although fixtures model both.
   - 429 has no `Retry-After`.
 
-- [ ] **A-4. The escrow flow has holes** (`docs/03-model-date.md:139-158`, `openapi.yaml:1327-1450`).
+- [x] **A-4. The escrow flow has holes** (`docs/03-model-date.md:139-158`, `openapi.yaml:1327-1450`).
   - A funded meetup transaction (`PAID`) has no timeout; only `AWAITING_PAYMENT` expires.
   - Pure barter has no path through the state machine, and `getHandoverCode` requires a funded escrow.
   - Disputes are write-only: no dispute resource, evidence, counterparty response or outcome.
@@ -135,32 +152,32 @@ Each item has an ID so it can be referenced in issues and commits. Severity: **H
 
 ### Medium
 
-- [ ] **A-5. Idempotency is promised but mostly undeclared.** Only 5 operations declare `Idempotency-Key`. Missing ones include `acceptOffer`, `confirmReceipt`, `cancelTransaction` and `openDispute`. Make it required on money-moving calls and specify key lifetime and the conflict response.
-- [ ] **A-6. Idempotency storage contradicts itself.** `docs/02` says Redis; `docs/03` defines an `IdempotencyKey` table. Use PostgreSQL in the same transaction for payments.
-- [ ] **A-7. No error model beyond `default`.** No operation declares 400/401/403/404. `Problem.code` is a free string; `OTP_INVALID` and `RATE_LIMITED`, which the clients switch on, exist only in fixtures. Add reusable error responses and a documented code list.
-- [ ] **A-8. The response for a rejected refresh is undefined** (`openapi.yaml:105-126`). The clients need a specific status and code to fix X-2.
-- [ ] **A-9. Logout and refresh are not device-bound.** `logout` takes no body yet claims to revoke the token family and unregister the device. Send `installationId` at verify, refresh and logout.
-- [ ] **A-10. Location privacy rules are inconsistent.** The home area is rounded on-device, but `ListingInput.location` uploads exact coordinates. The contract does not say whether `distanceKm` and radius filters use the exact or the public point; if exact, repeated searches can locate a seller. State that all search maths uses the public point and quantise `distanceKm`.
-- [ ] **A-11. Live location has no upload path** and no defined read API for the account-less viewer of `shareUrl`.
-- [ ] **A-12. Moderation gaps.** Appeals hang off reports, so automated rejections and suspensions cannot be appealed. There is no block-user endpoint (app stores expect one for user chat) and no minimum-age rule.
-- [ ] **A-13. Pinning against a managed-certificate edge is risky.** Pinning three apps against Azure Front Door without a rotation plan can lock out every installed client. Pin an intermediate with your own certificate, or skip pinning for the MVP. *(Whether managed certificates would be used is unverified.)*
-- [ ] **A-14. GDPR flow gaps.**
+- [x] **A-5. Idempotency is promised but mostly undeclared.** Only 5 operations declare `Idempotency-Key`. Missing ones include `acceptOffer`, `confirmReceipt`, `cancelTransaction` and `openDispute`. Make it required on money-moving calls and specify key lifetime and the conflict response.
+- [x] **A-6. Idempotency storage contradicts itself.** `docs/02` says Redis; `docs/03` defines an `IdempotencyKey` table. Use PostgreSQL in the same transaction for payments.
+- [x] **A-7. No error model beyond `default`.** No operation declares 400/401/403/404. `Problem.code` is a free string; `OTP_INVALID` and `RATE_LIMITED`, which the clients switch on, exist only in fixtures. Add reusable error responses and a documented code list.
+- [x] **A-8. The response for a rejected refresh is undefined** (`openapi.yaml:105-126`). The clients need a specific status and code to fix X-2.
+- [x] **A-9. Logout and refresh are not device-bound.** `logout` takes no body yet claims to revoke the token family and unregister the device. Send `installationId` at verify, refresh and logout.
+- [x] **A-10. Location privacy rules are inconsistent.** The home area is rounded on-device, but `ListingInput.location` uploads exact coordinates. The contract does not say whether `distanceKm` and radius filters use the exact or the public point; if exact, repeated searches can locate a seller. State that all search maths uses the public point and quantise `distanceKm`.
+- [x] **A-11. Live location has no upload path** and no defined read API for the account-less viewer of `shareUrl`.
+- [x] **A-12. Moderation gaps.** Appeals hang off reports, so automated rejections and suspensions cannot be appealed. There is no block-user endpoint (app stores expect one for user chat) and no minimum-age rule.
+- [x] **A-13. Pinning against a managed-certificate edge is risky.** Pinning three apps against Azure Front Door without a rotation plan can lock out every installed client. Pin an intermediate with your own certificate, or skip pinning for the MVP. *(Whether managed certificates would be used is unverified.)*
+- [x] **A-14. GDPR flow gaps.**
   - The phone number is collected and an SMS sent before any privacy notice.
   - `TERMS` and `PRIVACY` are modelled as revocable consents with undefined behaviour when revoked.
   - The consent store is not specified as append-only.
   - Data export is emailed, but email is optional.
   - A pending account deletion cannot be cancelled.
-- [ ] **A-15. Input schemas reused as output leak fields.** `ItemPassport` returns `serialNumberLast4`, `purchasePrice` and `receiptMediaId` to any viewer. `Me.onboardingCompleted`, which drives routing, is not in `required`. `interestCategoryIds` can be written but not read back.
-- [ ] **A-16. Constraints exist only in prose.** `confirmHandover`, `openConversation`, `proposeMeeting`, `sendMessage` and `OfferInput` all validate when empty. Express them with `oneOf`/`anyOf`.
-- [ ] **A-17. Offers assume a listing; cash deals have no path.** There is no withdraw-offer endpoint despite a `WITHDRAWN` status, no "mark sold outside escrow" endpoint, and in-app calling promised in `docs/01` is absent from the contract.
-- [ ] **A-18. Mixed currencies are not handled.** Price filters carry no currency while listings may be RON or EUR. Make the MVP RON-only or add a currency filter and a conversion rule.
-- [ ] **A-19. The fallback handover code can be read out over the phone**, releasing escrow without a meeting. Gate it behind an explicit buyer confirmation and document a lockout error code.
-- [ ] **A-20. The access token travels in the SignalR query string** (`openapi.yaml:18-19`) and will land in edge logs. Issue a short-lived hub ticket instead.
+- [x] **A-15. Input schemas reused as output leak fields.** `ItemPassport` returns `serialNumberLast4`, `purchasePrice` and `receiptMediaId` to any viewer. `Me.onboardingCompleted`, which drives routing, is not in `required`. `interestCategoryIds` can be written but not read back.
+- [x] **A-16. Constraints exist only in prose.** `confirmHandover`, `openConversation`, `proposeMeeting`, `sendMessage` and `OfferInput` all validate when empty. Express them with `oneOf`/`anyOf`.
+- [x] **A-17. Offers assume a listing; cash deals have no path.** There is no withdraw-offer endpoint despite a `WITHDRAWN` status, no "mark sold outside escrow" endpoint, and in-app calling promised in `docs/01` is absent from the contract.
+- [x] **A-18. Mixed currencies are not handled.** Price filters carry no currency while listings may be RON or EUR. Make the MVP RON-only or add a currency filter and a conversion rule.
+- [x] **A-19. The fallback handover code can be read out over the phone**, releasing escrow without a meeting. Gate it behind an explicit buyer confirmation and document a lockout error code.
+- [x] **A-20. The access token travels in the SignalR query string** (`openapi.yaml:18-19`) and will land in edge logs. Issue a short-lived hub ticket instead.
 
 ### Low
 
-- [ ] **A-21.** `visualSearch` returns a page but takes no `cursor`/`limit`; seven inline page objects are duplicated; `quietHours` has no time pattern or timezone.
-- [ ] **A-22.** `/kyc/sessions` is tagged Auth; no versioning policy; fixtures have `displayName: ""` while `MeUpdate` requires `minLength: 2`; `docs/04` lists `backend/` and `.github/workflows/`, neither of which exists.
+- [x] **A-21.** `visualSearch` returns a page but takes no `cursor`/`limit`; seven inline page objects are duplicated; `quietHours` has no time pattern or timezone.
+- [x] **A-22.** `/kyc/sessions` is tagged Auth; no versioning policy; fixtures have `displayName: ""` while `MeUpdate` requires `minLength: 2`; `docs/04` lists `backend/` and `.github/workflows/`, neither of which exists.
 
 ---
 

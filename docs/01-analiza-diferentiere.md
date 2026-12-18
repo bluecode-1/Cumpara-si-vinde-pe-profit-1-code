@@ -53,7 +53,7 @@ Legendă: ✗ = nu există · ◐ = există parțial / sub altă formă · ✓ =
 | Alegere | Risc | Atenuare |
 |---|---|---|
 | Fără feed infinit | Timp mai mic în aplicație, percepția de „puține anunțuri” | Măsurăm tranzacții finalizate și potriviri, nu timp petrecut; harta și colecțiile se actualizează zilnic |
-| Mascarea contactelor în chat | Frustrare la utilizatorii obișnuiți să „treacă pe WhatsApp” | Explicație în context + programarea întâlnirii și apel în aplicație, ca să nu fie nevoie de număr |
+| Mascarea contactelor în chat | Frustrare la utilizatorii obișnuiți să „treacă pe WhatsApp” | Explicație în context + programarea întâlnirii în aplicație, ca să nu fie nevoie de număr. Apelul în aplicație **nu intră în MVP** (etapă ulterioară); până atunci, contactele se deblochează după o tranzacție confirmată |
 | Escrow la întâlnire | Fricțiune față de numerar; comision | Comision vizibil și mic; numerarul rămâne permis, dar fără insigne și fără protecție |
 | Fotografiere ghidată | Publicare percepută ca mai lungă | Minim 3 cadre obligatorii pe categorie; restul opționale, cu beneficiu vizibil („anunț verificat”) |
 | Pașaport | Gol la început, valoare mică | Câmpuri opționale, completare progresivă; valoarea reală apare de la a doua vânzare a aceluiași obiect |

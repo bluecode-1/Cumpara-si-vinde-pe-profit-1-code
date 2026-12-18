@@ -8,16 +8,20 @@
 .
 ├── api/
 │   ├── openapi.yaml              # contractul unic
-│   └── fixtures/                 # răspunsuri JSON de referință, folosite de testele tuturor clienților
-├── backend/                      # ASP.NET Core (vezi Pasul 2)
+│   ├── fixtures/                 # răspunsuri JSON de referință, folosite de testele tuturor clienților
+│   └── test-vectors/             # cazuri comune de normalizare (ex. telefon), folosite de toți clienții
+├── backend/                      # ASP.NET Core (vezi Pasul 2) — încă necreat
+├── tools/                        # check_contract.py, sync-shared.sh
 ├── android/                      # Java, Gradle
 ├── flutter/                      # Dart 3
 ├── ios/                          # Swift, SwiftUI
 ├── design/
 │   └── tokens.json               # culori, tipografie, spațieri → generate în XML, Dart și Swift
 ├── docs/
-└── .github/workflows/            # câte un workflow per platformă, declanșat doar de directorul ei
+└── .github/workflows/            # contract.yml + câte un workflow per platformă (android, flutter, ios)
 ```
+
+> Directorul `backend/` **nu există încă**: structura lui e descrisă în [Pasul 2a §3](02-arhitectura-sistem.md#3-modulele-backend-ului) și va fi creată odată cu primul cod de server. Până atunci contractul e verificat de `tools/check_contract.py`, nu de testele backend-ului.
 
 De ce un singur depozit: o schimbare de contract (`openapi.yaml`) și adaptarea celor trei clienți intră în același pull request, iar CI-ul îi verifică împreună.
 
@@ -51,7 +55,7 @@ Aceleași nume și aceleași granițe peste tot, ca un flux să poată fi citit 
 
 **Convenții transversale:**
 
-- **Modele scrise de mână, verificate prin contract.** Nu generăm cod din OpenAPI: cerințele impun Freezed în Flutter și zero dependențe inutile pe iOS, iar codul generat pentru Java + Retrofit e greu de citit. În schimb, toate cele trei suite de teste decodează aceleași fișiere din `api/fixtures/`, iar backend-ul validează că fixture-urile respectă `openapi.yaml`. O abatere de contract pică în CI pe toate platformele.
+- **Modele scrise de mână, verificate prin contract.** Nu generăm cod din OpenAPI: cerințele impun Freezed în Flutter și zero dependențe inutile pe iOS, iar codul generat pentru Java + Retrofit e greu de citit. În schimb, toate cele trei suite de teste decodează aceleași fișiere din `api/fixtures/`, iar `tools/check_contract.py` (în CI, `contract.yml`) validează că fixture-urile respectă `openapi.yaml`; după crearea `backend/`, testele lui de contract vor face același lucru. O abatere de contract pică în CI pe toate platformele.
 - **Offline, local-first.** Ciornele și anunțurile salvate trăiesc în baza locală; interfața citește doar din ea. Sincronizarea e un proces separat (WorkManager / `workmanager` / `BGTaskScheduler`).
 - **Coadă de încărcare.** Pozele se comprimă, li se elimină EXIF/GPS, apoi se trimit pe blocuri de un job de fundal care supraviețuiește închiderii aplicației și reia de la ultimul bloc confirmat.
 - **Sesiune.** Tokenuri în Keystore / Keychain; un interceptor unic reîmprospătează tokenul, serializat, la primul 401.
@@ -241,13 +245,20 @@ ios/
 
 ## 6. CI/CD
 
+Workflow-urile existente, în [`.github/workflows/`](../.github/workflows/):
+
 | Workflow | Declanșat de | Pași |
 |---|---|---|
-| `contract.yml` | `api/**` | Validare OpenAPI, validare fixture-uri față de schemă |
-| `backend.yml` | `backend/**`, `api/**` | Build, teste unitare și de integrare (Testcontainers), imagine container |
-| `android.yml` | `android/**`, `api/**`, `design/**` | Lint, teste unitare, build release cu R8; Espresso pe emulator la pull request-urile către `main` |
-| `flutter.yml` | `flutter/**`, `api/**`, `design/**` | `analyze`, `test`, build Android + iOS; `integration_test` pe `main` |
-| `ios.yml` | `ios/**`, `api/**`, `design/**` | `swift test` pe pachet, build aplicație, XCUITest pe simulator |
+| [`contract.yml`](../.github/workflows/contract.yml) | orice push pe `main` și orice pull request | `tools/check_contract.py` (referințe OpenAPI, fixture-uri față de schemă, vectori de test, componente nefolosite, reguli pentru răspunsurile de eroare) și `tools/sync-shared.sh --check` |
+| [`android.yml`](../.github/workflows/android.yml) | `android/**`, `api/**`, `design/**` | Lint, teste unitare, build al testelor instrumentate, build release |
+| [`flutter.yml`](../.github/workflows/flutter.yml) | `flutter/**`, `api/**`, `design/**` | `analyze`, `test`, verificarea codului generat, build Android (APK) și iOS (simulator) |
+| [`ios.yml`](../.github/workflows/ios.yml) | `ios/**`, `api/**`, `design/**` | Verificarea fixture-urilor copiate, generare proiect (XcodeGen), build și teste pe simulator (runner macOS) |
+
+Planificate, încă necreate:
+
+| Workflow | Declanșat de | Pași |
+|---|---|---|
+| `backend.yml` | `backend/**`, `api/**` | Build, teste unitare și de integrare (Testcontainers), imagine container — după crearea `backend/` |
 | `release-*.yml` | etichete `v*` | Fastlane: semnare, încărcare în Play (test intern) și TestFlight |
 
 ## 7. Limită de verificare în acest mediu
