@@ -183,26 +183,33 @@ Each item has an ID so it can be referenced in issues and commits. Severity: **H
 
 ## 3. Android (`android/`)
 
+> **Status (section 3):** AN-1..AN-16 implemented in commit `b0c3fef`. Notes:
+> - AN-4: the navigation helper lives in a new `core:navigation` module (`SafeNavigation`), since `core:common` is pure Java.
+> - AN-7: `verification-metadata.xml` was generated while Maven Central was rate-limiting two Robolectric jars; their checksums come from Maven Central's published `.sha256` files. Regenerate on a machine with full network access and diff.
+> - AN-8: compile/target SDK 36; AGP stays on 8.13.2 (latest 8.x). Moving to AGP 9, Hilt 2.61 and androidx.core 1.20 (needs SDK 37) is left for a separate change. `NewerVersionAvailable` stays off because it queries the network during lint.
+> - AN-9: the Robolectric tests (`AndroidDeviceLocationProviderTest`, `OnboardingProgressDaoTest`) have not yet run against SDK 36 here because of the same rate limit; CI must confirm them.
+> - AN-16: the button styles were not merged, because each variant needs its own Material parent.
+
 ### Medium
 
-- [ ] **AN-1. "Use my location" may always fail on older Android** *(unverified on device)*. `AndroidDeviceLocationProvider.java:38-42,81-93` queries GPS and PASSIVE providers with only coarse permission; a `SecurityException` from one provider discards a usable network fix. Catch per provider.
-- [ ] **AN-2. Unchecked Keystore exceptions are not handled.** `KeystoreTokenStore.java:92,123` catches only `GeneralSecurityException`; `ProviderException` on a broken device would crash a background thread. When encryption fails, `save()` silently keeps a memory-only session.
-- [ ] **AN-3. A session-expired event can be dropped.** `MainActivity.java:57-61` consumes the event before checking `graphSet`. Progress cleanup lives in a ViewModel-scoped listener, so it is skipped when no Activity is alive.
-- [ ] **AN-4. Double-tap on Welcome crashes.** `WelcomeFragment.java:32-34` navigates straight from the click listener; a second tap throws `IllegalArgumentException`. Add a safe-navigate helper.
-- [ ] **AN-5. Process death loses in-screen state.** Consents and Interests selections live only in `MutableLiveData`; the resend countdown restarts from the full duration. Use `SavedStateHandle` and a deadline timestamp.
-- [ ] **AN-6. Debug builds cannot reach a real backend.** `debug/.../DemoModule.java:33-39` installs the fake unconditionally. Add a staging flavour or a build flag.
-- [ ] **AN-7. No supply-chain pinning.** `gradle-wrapper.properties` has no `distributionSha256Sum`; no dependency verification or locking.
-- [ ] **AN-8. Dependency freshness checks are disabled.** `profitnet.android-base.gradle:24` turns off `GradleDependency`, `NewerVersionAvailable` and `OldTargetApi`. Pinned versions (okhttp 4.12.0, retrofit 2.11.0, target SDK 35) are probably behind *(not checked against current releases)*. Re-enable as warnings and add Renovate or Dependabot.
-- [ ] **AN-9. Test gaps.** No tests for `ConsentsViewModel`, `NameViewModel`, `LocationViewModel`, `InterestsViewModel`, `MainViewModel`, the repositories, the location provider or the DAO. The instrumented tests have never been run. Espresso covers the happy path only.
+- [x] **AN-1. "Use my location" may always fail on older Android** *(unverified on device)*. `AndroidDeviceLocationProvider.java:38-42,81-93` queries GPS and PASSIVE providers with only coarse permission; a `SecurityException` from one provider discards a usable network fix. Catch per provider.
+- [x] **AN-2. Unchecked Keystore exceptions are not handled.** `KeystoreTokenStore.java:92,123` catches only `GeneralSecurityException`; `ProviderException` on a broken device would crash a background thread. When encryption fails, `save()` silently keeps a memory-only session.
+- [x] **AN-3. A session-expired event can be dropped.** `MainActivity.java:57-61` consumes the event before checking `graphSet`. Progress cleanup lives in a ViewModel-scoped listener, so it is skipped when no Activity is alive.
+- [x] **AN-4. Double-tap on Welcome crashes.** `WelcomeFragment.java:32-34` navigates straight from the click listener; a second tap throws `IllegalArgumentException`. Add a safe-navigate helper.
+- [x] **AN-5. Process death loses in-screen state.** Consents and Interests selections live only in `MutableLiveData`; the resend countdown restarts from the full duration. Use `SavedStateHandle` and a deadline timestamp.
+- [x] **AN-6. Debug builds cannot reach a real backend.** `debug/.../DemoModule.java:33-39` installs the fake unconditionally. Add a staging flavour or a build flag.
+- [x] **AN-7. No supply-chain pinning.** `gradle-wrapper.properties` has no `distributionSha256Sum`; no dependency verification or locking.
+- [x] **AN-8. Dependency freshness checks are disabled.** `profitnet.android-base.gradle:24` turns off `GradleDependency`, `NewerVersionAvailable` and `OldTargetApi`. Pinned versions (okhttp 4.12.0, retrofit 2.11.0, target SDK 35) are probably behind *(not checked against current releases)*. Re-enable as warnings and add Renovate or Dependabot.
+- [x] **AN-9. Test gaps.** No tests for `ConsentsViewModel`, `NameViewModel`, `LocationViewModel`, `InterestsViewModel`, `MainViewModel`, the repositories, the location provider or the DAO. The instrumented tests have never been run. Espresso covers the happy path only.
 
 ### Low
 
-- [ ] **AN-10.** `ApiCaller.java:37-52` claims nothing is thrown but lets `RuntimeException` through.
-- [ ] **AN-11.** The city picker is a raw `AlertDialog` (`LocationFragment.java:84-87`), lost on rotation.
-- [ ] **AN-12.** Home shows "Bună, " with an empty name (`HomeFragment.java:49`).
-- [ ] **AN-13.** No `FLAG_SECURE` on phone/OTP screens and no `android:localeConfig`.
-- [ ] **AN-14.** `/categories` is cacheable but no OkHttp `Cache` is configured, so Interests fails offline.
-- [ ] **AN-15.** Background work is never cancelled; a location fix can hold one of four threads for 10 s.
+- [x] **AN-10.** `ApiCaller.java:37-52` claims nothing is thrown but lets `RuntimeException` through.
+- [x] **AN-11.** The city picker is a raw `AlertDialog` (`LocationFragment.java:84-87`), lost on rotation.
+- [x] **AN-12.** Home shows "Bună, " with an empty name (`HomeFragment.java:49`).
+- [x] **AN-13.** No `FLAG_SECURE` on phone/OTP screens and no `android:localeConfig`.
+- [x] **AN-14.** `/categories` is cacheable but no OkHttp `Cache` is configured, so Interests fails offline.
+- [x] **AN-15.** Background work is never cancelled; a location fix can hold one of four threads for 10 s.
 - [ ] **AN-16.** Duplicated navigation and executor boilerplate across ViewModels; unused `okhttp-logging`, `MeApi.listConsents`, `AuthSession.isNewUser()`.
 
 ---
