@@ -15,7 +15,8 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$LocationState {
 
- bool get isBusy;/// Set when the device location could not be used: the screen explains
+/// `null` when idle.
+ LocationAction? get pending;/// Set when the device location could not be used: the screen explains
 /// why and points the user to the city list.
  LocationIssue? get issue; AppError? get error;
 /// Create a copy of LocationState
@@ -29,20 +30,20 @@ $LocationStateCopyWith<LocationState> get copyWith => _$LocationStateCopyWithImp
 @override
 bool operator ==(Object other) {
   final _this = this as LocationState;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is LocationState&&(identical(other.isBusy, _this.isBusy) || other.isBusy == _this.isBusy)&&(identical(other.issue, _this.issue) || other.issue == _this.issue)&&(identical(other.error, _this.error) || other.error == _this.error));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is LocationState&&(identical(other.pending, _this.pending) || other.pending == _this.pending)&&(identical(other.issue, _this.issue) || other.issue == _this.issue)&&(identical(other.error, _this.error) || other.error == _this.error));
 }
 
 
 @override
 int get hashCode {
   final _this = this as LocationState;
-  return Object.hash(runtimeType,_this.isBusy,_this.issue,_this.error);
+  return Object.hash(runtimeType,_this.pending,_this.issue,_this.error);
 }
 
 @override
 String toString() {
   final _this = this as LocationState;
-  return 'LocationState(isBusy: ${_this.isBusy}, issue: ${_this.issue}, error: ${_this.error})';
+  return 'LocationState(pending: ${_this.pending}, issue: ${_this.issue}, error: ${_this.error})';
 }
 
 
@@ -53,7 +54,7 @@ abstract mixin class $LocationStateCopyWith<$Res>  {
   factory $LocationStateCopyWith(LocationState value, $Res Function(LocationState) _then) = _$LocationStateCopyWithImpl;
 @useResult
 $Res call({
- bool isBusy, LocationIssue? issue, AppError? error
+ LocationAction? pending, LocationIssue? issue, AppError? error
 });
 
 
@@ -70,10 +71,10 @@ class _$LocationStateCopyWithImpl<$Res>
 
 /// Create a copy of LocationState
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? isBusy = null,Object? issue = freezed,Object? error = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? pending = freezed,Object? issue = freezed,Object? error = freezed,}) {
   return _then(LocationState(
-isBusy: null == isBusy ? _self.isBusy : isBusy // ignore: cast_nullable_to_non_nullable
-as bool,issue: freezed == issue ? _self.issue : issue // ignore: cast_nullable_to_non_nullable
+pending: freezed == pending ? _self.pending : pending // ignore: cast_nullable_to_non_nullable
+as LocationAction?,issue: freezed == issue ? _self.issue : issue // ignore: cast_nullable_to_non_nullable
 as LocationIssue?,error: freezed == error ? _self.error : error // ignore: cast_nullable_to_non_nullable
 as AppError?,
   ));
@@ -160,10 +161,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( bool isBusy,  LocationIssue? issue,  AppError? error)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( LocationAction? pending,  LocationIssue? issue,  AppError? error)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _LocationState() when $default != null:
-return $default(_that.isBusy,_that.issue,_that.error);case _:
+return $default(_that.pending,_that.issue,_that.error);case _:
   return orElse();
 
 }
@@ -181,10 +182,10 @@ return $default(_that.isBusy,_that.issue,_that.error);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( bool isBusy,  LocationIssue? issue,  AppError? error)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( LocationAction? pending,  LocationIssue? issue,  AppError? error)  $default,) {final _that = this;
 switch (_that) {
 case _LocationState():
-return $default(_that.isBusy,_that.issue,_that.error);case _:
+return $default(_that.pending,_that.issue,_that.error);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -201,10 +202,10 @@ return $default(_that.isBusy,_that.issue,_that.error);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( bool isBusy,  LocationIssue? issue,  AppError? error)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( LocationAction? pending,  LocationIssue? issue,  AppError? error)?  $default,) {final _that = this;
 switch (_that) {
 case _LocationState() when $default != null:
-return $default(_that.isBusy,_that.issue,_that.error);case _:
+return $default(_that.pending,_that.issue,_that.error);case _:
   return null;
 
 }
@@ -215,11 +216,12 @@ return $default(_that.isBusy,_that.issue,_that.error);case _:
 /// @nodoc
 
 
-class _LocationState implements LocationState {
-  const _LocationState({this.isBusy = false, this.issue, this.error});
+class _LocationState extends LocationState {
+  const _LocationState({this.pending, this.issue, this.error}): super._();
   
 
-@override@JsonKey() final  bool isBusy;
+/// `null` when idle.
+@override final  LocationAction? pending;
 /// Set when the device location could not be used: the screen explains
 /// why and points the user to the city list.
 @override final  LocationIssue? issue;
@@ -235,18 +237,18 @@ _$LocationStateCopyWith<_LocationState> get copyWith => __$LocationStateCopyWith
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _LocationState&&(identical(other.isBusy, isBusy) || other.isBusy == isBusy)&&(identical(other.issue, issue) || other.issue == issue)&&(identical(other.error, error) || other.error == error));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _LocationState&&(identical(other.pending, pending) || other.pending == pending)&&(identical(other.issue, issue) || other.issue == issue)&&(identical(other.error, error) || other.error == error));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,isBusy,issue,error);
+    return Object.hash(runtimeType,pending,issue,error);
 }
 
 @override
 String toString() {
-    return 'LocationState(isBusy: $isBusy, issue: $issue, error: $error)';
+    return 'LocationState(pending: $pending, issue: $issue, error: $error)';
 }
 
 
@@ -257,7 +259,7 @@ abstract mixin class _$LocationStateCopyWith<$Res> implements $LocationStateCopy
   factory _$LocationStateCopyWith(_LocationState value, $Res Function(_LocationState) _then) = __$LocationStateCopyWithImpl;
 @override @useResult
 $Res call({
- bool isBusy, LocationIssue? issue, AppError? error
+ LocationAction? pending, LocationIssue? issue, AppError? error
 });
 
 
@@ -274,10 +276,10 @@ class __$LocationStateCopyWithImpl<$Res>
 
 /// Create a copy of LocationState
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? isBusy = null,Object? issue = freezed,Object? error = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? pending = freezed,Object? issue = freezed,Object? error = freezed,}) {
   return _then(_LocationState(
-isBusy: null == isBusy ? _self.isBusy : isBusy // ignore: cast_nullable_to_non_nullable
-as bool,issue: freezed == issue ? _self.issue : issue // ignore: cast_nullable_to_non_nullable
+pending: freezed == pending ? _self.pending : pending // ignore: cast_nullable_to_non_nullable
+as LocationAction?,issue: freezed == issue ? _self.issue : issue // ignore: cast_nullable_to_non_nullable
 as LocationIssue?,error: freezed == error ? _self.error : error // ignore: cast_nullable_to_non_nullable
 as AppError?,
   ));

@@ -1,5 +1,5 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
-import 'package:profitnet/core/session/onboarding_step.dart';
+import 'package:profitnet/core/session/onboarding_step_key.dart';
 
 part 'session_progress_store.freezed.dart';
 
@@ -10,7 +10,7 @@ abstract class SessionProgress with _$SessionProgress {
     required String displayName,
 
     /// `null` once onboarding has been completed.
-    OnboardingStep? pendingStep,
+    OnboardingStepKey? pendingStep,
   }) = _SessionProgress;
 }
 

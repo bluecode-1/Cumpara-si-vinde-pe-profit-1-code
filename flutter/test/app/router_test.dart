@@ -1,7 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:profitnet/app/router.dart';
-import 'package:profitnet/core/session/onboarding_step.dart';
+import 'package:profitnet/core/session/onboarding_step_key.dart';
 import 'package:profitnet/core/session/session_state.dart';
+import 'package:profitnet/features/onboarding/domain/onboarding_step.dart';
 
 const List<String> _allLocations = <String>[
   AppRoutes.welcome,
@@ -68,11 +69,25 @@ void main() {
       expect(routes.keys, OnboardingStep.values);
     });
 
+    test('a session not started yet, or at a step this version does not '
+        'know, resumes at the first step', () {
+      for (final String key in <String>[onboardingNotStarted, 'removed']) {
+        expect(
+          redirect(
+            SessionState.signedIn(displayName: '', pendingStep: key),
+            AppRoutes.home,
+          ),
+          AppRoutes.consents,
+          reason: key,
+        );
+      }
+    });
+
     routes.forEach((OnboardingStep step, String route) {
       test('resumes at ${step.name} from anywhere', () {
         final SessionState session = SessionState.signedIn(
           displayName: '',
-          pendingStep: step,
+          pendingStep: step.key,
         );
         for (final String location in _allLocations) {
           expect(

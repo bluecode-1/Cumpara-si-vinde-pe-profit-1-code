@@ -7,7 +7,8 @@
 #   tools/sync-shared.sh --check  fail if any copy differs from its source (CI)
 #
 # Android reads fixtures and test vectors straight from api/ at build time, so
-# only its fonts are copied. Android colours and the Flutter token constants
+# only its fonts are copied. Flutter compiles the fixtures into a generated
+# Dart file (not an asset, so they stay out of release builds; F-5). Android colours and the Flutter token constants
 # are generated or compared by each platform's own tests.
 set -euo pipefail
 
@@ -38,8 +39,43 @@ copy_file() {
   fi
 }
 
+# flutter_fixtures_dart: prints flutter/lib/core/network/fake_api_fixtures.g.dart.
+# Must produce exactly the bytes of generateFixturesDart() in
+# flutter/tool/sync_shared_assets.dart (both are checked against the
+# committed file, so a mismatch fails CI).
+flutter_fixtures_dart() {
+  local f name
+  printf '%s\n' \
+    '// GENERATED FILE - DO NOT EDIT.' \
+    '// Source: api/fixtures/*.json' \
+    '// Regenerate with: dart run tool/sync_shared_assets.dart' \
+    '//' \
+    '// Imported only by the fake API, which release builds never' \
+    '// construct, so this map is tree-shaken out of them (F-5).' \
+    '' \
+    '/// The shared reference responses, by file name.' \
+    'const Map<String, String> fakeApiFixtures = <String, String>{'
+  while IFS= read -r f; do
+    name="$(basename "$f")"
+    if grep -qF "'''" "$f"; then
+      echo "Cannot embed $name as a raw Dart string" >&2
+      return 1
+    fi
+    printf "  '%s': r'''\n" "$name"
+    cat "$f"
+    printf "''',\n"
+  done < <(find "$REPO/api/fixtures" -maxdepth 1 -type f -name '*.json' | LC_ALL=C sort)
+  printf '};\n'
+}
+
 # Flutter
-mirror "$REPO/api/fixtures" "$REPO/flutter/assets/fixtures"
+FLUTTER_FIXTURES="$REPO/flutter/lib/core/network/fake_api_fixtures.g.dart"
+if [ "$MODE" = "--check" ]; then
+  flutter_fixtures_dart | cmp -s - "$FLUTTER_FIXTURES" \
+    || { echo "Out of date: $FLUTTER_FIXTURES"; status=1; }
+else
+  flutter_fixtures_dart > "$FLUTTER_FIXTURES"
+fi
 mirror "$REPO/design/fonts" "$REPO/flutter/assets/fonts"
 
 # Android (resource names must be lower-case with underscores)
@@ -65,7 +101,8 @@ if [ "$MODE" = "--check" ]; then
   exit "$status"
 fi
 
-# The Flutter token constants are generated from design/tokens.json.
+# The Flutter token constants are generated from design/tokens.json (this
+# also rewrites the fixtures file, with the same bytes as above).
 if command -v dart >/dev/null 2>&1; then
   (cd "$REPO/flutter" && dart run tool/sync_shared_assets.dart)
 else

@@ -2,12 +2,12 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:profitnet/core/diagnostics/app_logger.dart';
 import 'package:profitnet/core/error/app_error.dart';
 import 'package:profitnet/core/error/failure_handling.dart';
-import 'package:profitnet/core/session/onboarding_step.dart';
 import 'package:profitnet/core/session/session_controller.dart';
 import 'package:profitnet/features/onboarding/di/onboarding_providers.dart';
 import 'package:profitnet/features/onboarding/domain/display_name_validator.dart';
 import 'package:profitnet/features/onboarding/domain/onboarding_models.dart';
 import 'package:profitnet/features/onboarding/domain/onboarding_repository.dart';
+import 'package:profitnet/features/onboarding/domain/onboarding_step.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'name_controller.freezed.dart';
@@ -59,7 +59,7 @@ class NameController extends _$NameController {
     try {
       final UserProfile profile = await repository.updateDisplayName(name);
       await session.advanceTo(
-        OnboardingStep.location,
+        OnboardingStep.location.key,
         displayName: profile.displayName,
       );
     } on Object catch (error, stackTrace) {

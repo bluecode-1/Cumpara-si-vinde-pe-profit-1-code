@@ -1,12 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:profitnet/core/error/app_error.dart';
 import 'package:profitnet/core/location/location_service.dart';
 import 'package:profitnet/core/model/geo_point.dart';
-import 'package:profitnet/core/session/onboarding_step.dart';
 import 'package:profitnet/core/session/session_state.dart';
 import 'package:profitnet/features/onboarding/domain/city.dart';
 import 'package:profitnet/features/onboarding/domain/onboarding_models.dart';
+import 'package:profitnet/features/onboarding/domain/onboarding_step.dart';
 import 'package:profitnet/features/onboarding/presentation/consents_controller.dart';
 import 'package:profitnet/features/onboarding/presentation/interests_controller.dart';
 import 'package:profitnet/features/onboarding/presentation/location_controller.dart';
@@ -87,9 +89,9 @@ void main() {
       ).called(1);
       expect(
         harness.session,
-        const SessionState.signedIn(
+        SessionState.signedIn(
           displayName: '',
-          pendingStep: OnboardingStep.name,
+          pendingStep: OnboardingStep.name.key,
         ),
       );
     });
@@ -108,7 +110,7 @@ void main() {
       expect(state().canContinue, isTrue);
       expect(
         (harness.session as SignedIn).pendingStep,
-        OnboardingStep.consents,
+        OnboardingStep.consents.key,
       );
     });
   });
@@ -145,9 +147,9 @@ void main() {
       verify(() => harness.repository.updateDisplayName('Ioana')).called(1);
       expect(
         harness.session,
-        const SessionState.signedIn(
+        SessionState.signedIn(
           displayName: 'Ioana',
-          pendingStep: OnboardingStep.location,
+          pendingStep: OnboardingStep.location.key,
         ),
       );
     });
@@ -174,7 +176,10 @@ void main() {
 
       await controller().submit('Ioana');
       expect(state(), const NameState(error: AppError.unknown(status: 500)));
-      expect((harness.session as SignedIn).pendingStep, OnboardingStep.name);
+      expect(
+        (harness.session as SignedIn).pendingStep,
+        OnboardingStep.name.key,
+      );
 
       controller().inputChanged();
       expect(state(), const NameState());
@@ -215,7 +220,7 @@ void main() {
       ]);
       expect(
         (harness.session as SignedIn).pendingStep,
-        OnboardingStep.interests,
+        OnboardingStep.interests.key,
       );
     });
 
@@ -244,7 +249,7 @@ void main() {
         verifyNever(() => harness.repository.saveConsents(any()));
         expect(
           (harness.session as SignedIn).pendingStep,
-          OnboardingStep.interests,
+          OnboardingStep.interests.key,
         );
       });
     }
@@ -269,6 +274,41 @@ void main() {
       ).called(1);
     });
 
+    test('only the action that runs is pending (F-10)', () async {
+      await start(const LocationPermissionDenied());
+      final Completer<UserProfile> saving = Completer<UserProfile>();
+      when(() => harness.repository.updateHomeLocation(any()))
+          .thenAnswer((_) => saving.future);
+
+      final Future<void> picking = controller().pickCity(manualCities.first);
+      expect(state().pending, LocationAction.city);
+      expect(state().isBusy, isTrue);
+      // Ignored while busy.
+      await controller().useMyLocation();
+      expect(harness.locationService.calls, 0);
+
+      saving.complete(_profile);
+      await picking;
+      // The router leaves the step; the indicator stays until then.
+      expect(
+        (harness.session as SignedIn).pendingStep,
+        OnboardingStep.interests.key,
+      );
+    });
+
+    test('a location service that throws anyway ends the spinner and '
+        'offers the city list (F-2)', () async {
+      harness = Harness();
+      harness.container.listen(locationControllerProvider, (_, _) {});
+      await harness.signInAt(OnboardingStep.location);
+      harness.locationService.error = StateError('plugin');
+
+      await controller().useMyLocation();
+
+      expect(state(), const LocationState(issue: LocationIssue.unavailable));
+      expect(harness.logger.lines.single, contains('location_lookup_failed'));
+    });
+
     test('a failure keeps the user on the step with the error', () async {
       await start(const LocationFound(GeoPoint(lat: 45, lng: 25)));
       when(() => harness.repository.updateHomeLocation(any()))
@@ -279,7 +319,7 @@ void main() {
       expect(state(), const LocationState(error: AppError.network()));
       expect(
         (harness.session as SignedIn).pendingStep,
-        OnboardingStep.location,
+        OnboardingStep.location.key,
       );
     });
   });
@@ -383,7 +423,7 @@ void main() {
       expect(state().isSubmitting, isFalse);
       expect(
         (harness.session as SignedIn).pendingStep,
-        OnboardingStep.interests,
+        OnboardingStep.interests.key,
       );
     });
   });

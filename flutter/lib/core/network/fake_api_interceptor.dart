@@ -1,13 +1,17 @@
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/services.dart';
+import 'package:profitnet/core/network/fake_api_fixtures.g.dart';
 
 /// Loads one file of `api/fixtures` by name.
 typedef FixtureLoader = Future<String> Function(String fileName);
 
-Future<String> _loadBundledFixture(String fileName) =>
-    rootBundle.loadString('assets/fixtures/$fileName');
+/// The fixtures compiled into the app (debug and profile builds only: this
+/// is the only reference to them, and release builds never construct a
+/// [FakeApiInterceptor]).
+Future<String> _loadCompiledFixture(String fileName) async =>
+    fakeApiFixtures[fileName] ??
+    (throw ArgumentError.value(fileName, 'fileName', 'Unknown fixture'));
 
 /// Development-only stand-in for the backend (spec: "Mod demonstrativ").
 ///
@@ -21,7 +25,7 @@ Future<String> _loadBundledFixture(String fileName) =>
 /// It is installed only when `FAKE_API=true` **and** the build is not a
 /// release build; see `dio_provider.dart`.
 final class FakeApiInterceptor extends Interceptor {
-  FakeApiInterceptor({this._loadFixture = _loadBundledFixture});
+  FakeApiInterceptor({this._loadFixture = _loadCompiledFixture});
 
   /// The only code the fake accepts.
   static const String validCode = '123456';

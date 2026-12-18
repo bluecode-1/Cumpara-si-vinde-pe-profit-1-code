@@ -1,6 +1,5 @@
 import 'package:drift/drift.dart';
 import 'package:profitnet/core/database/app_database.dart';
-import 'package:profitnet/core/session/onboarding_step.dart';
 import 'package:profitnet/core/session/session_progress_store.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -31,7 +30,7 @@ final class DriftSessionProgressStore implements SessionProgressStore {
       .insertOnConflictUpdate(
         OnboardingProgressCompanion.insert(
           id: const Value<int>(OnboardingProgress.singletonId),
-          pendingStep: Value<OnboardingStep?>(progress.pendingStep),
+          pendingStep: Value<String?>(progress.pendingStep),
           displayName: Value<String>(progress.displayName),
           updatedAt: DateTime.now().toUtc(),
         ),

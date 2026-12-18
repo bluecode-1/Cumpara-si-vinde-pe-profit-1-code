@@ -19,7 +19,7 @@
   },
   "codeLabel": "Cod de verificare",
   "codeResend": "Retrimite codul",
-  "codeResendIn": "Poți retrimite codul în {seconds} s",
+  "codeResendIn": "{seconds, plural, one{Poți retrimite codul într-o secundă} few{Poți retrimite codul în {seconds} secunde} other{Poți retrimite codul în {seconds} de secunde}}",
   "@codeResendIn": {
     "placeholders": { "seconds": { "type": "int" } }
   },
@@ -29,6 +29,10 @@
   "consentMarketing": "Vreau să primesc noutăți și oferte",
   "consentAnalytics": "Ajut la îmbunătățirea aplicației cu date de utilizare anonime",
   "consentAi": "Permit analiza automată a fotografiilor pentru sugestii de titlu și categorie",
+  "consentLocation": "Folosirea locației aproximative pentru zona de domiciliu",
+  "@consentLocation": {
+    "description": "Label of the LOCATION consent purpose (granted on the Location step)."
+  },
   "consentsRequiredHint": "Primele două sunt necesare pentru a folosi aplicația.",
   "consentsOptionalHeader": "Opțional",
   "nameTitle": "Cum vrei să-ți spunem?",

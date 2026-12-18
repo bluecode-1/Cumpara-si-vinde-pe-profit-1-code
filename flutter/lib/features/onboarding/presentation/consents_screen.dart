@@ -21,15 +21,17 @@ import 'package:profitnet/l10n/app_localizations.dart';
 class ConsentsScreen extends ConsumerWidget {
   const ConsentsScreen({super.key});
 
-  static String _label(AppLocalizations l10n, ConsentPurpose purpose) =>
+  /// The text shown for [purpose].
+  @visibleForTesting
+  static String labelOf(AppLocalizations l10n, ConsentPurpose purpose) =>
       switch (purpose) {
         ConsentPurpose.terms => l10n.consentTerms,
         ConsentPurpose.privacy => l10n.consentPrivacy,
         ConsentPurpose.marketing => l10n.consentMarketing,
         ConsentPurpose.analytics => l10n.consentAnalytics,
         ConsentPurpose.aiPhotoProcessing => l10n.consentAi,
-        // Decided on the Location step, never listed here.
-        ConsentPurpose.location => '',
+        // Decided on the Location step, not listed on this screen.
+        ConsentPurpose.location => l10n.consentLocation,
       };
 
   /// The link shown under a required consent, as (text, address).
@@ -57,7 +59,7 @@ class ConsentsScreen extends ConsumerWidget {
 
     Widget tile(ConsentPurpose purpose) => AdaptiveToggleTile(
       key: ValueKey<ConsentPurpose>(purpose),
-      label: _label(l10n, purpose),
+      label: labelOf(l10n, purpose),
       value: state.granted.contains(purpose),
       onChanged: state.isSubmitting
           ? null

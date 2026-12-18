@@ -4,7 +4,7 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:profitnet/core/error/app_error.dart';
-import 'package:profitnet/core/session/onboarding_step.dart';
+import 'package:profitnet/core/session/onboarding_step_key.dart';
 import 'package:profitnet/core/session/session_state.dart';
 import 'package:profitnet/features/onboarding/domain/onboarding_models.dart';
 import 'package:profitnet/features/onboarding/presentation/code_controller.dart';
@@ -82,7 +82,7 @@ void main() {
       harness.session,
       const SessionState.signedIn(
         displayName: '',
-        pendingStep: OnboardingStep.consents,
+        pendingStep: onboardingNotStarted,
       ),
     );
     expect(harness.container.read(pendingOtpChallengeProvider), isNull);

@@ -53,7 +53,7 @@ final class SessionControllerProvider
   }
 }
 
-String _$sessionControllerHash() => r'ad8c4d74db18b0ee8976e21605f3a81daead2890';
+String _$sessionControllerHash() => r'432f352e292a223b7f6a5655d951cfab5b5359a6';
 
 /// Owns the session state: whether somebody is signed in (tokens, through
 /// [SessionTokens]) plus the locally persisted onboarding progress. Every

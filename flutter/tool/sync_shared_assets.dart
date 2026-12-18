@@ -1,31 +1,67 @@
-// Copies the artefacts shared by the three ProfitNet clients into this package:
+// Copies or generates the artefacts shared by the three ProfitNet clients:
 //
-//  * ../api/fixtures/*.json   -> assets/fixtures/   (served by the fake API)
+//  * ../api/fixtures/*.json   -> lib/core/network/fake_api_fixtures.g.dart
+//                                (generated; served by the debug-only fake API)
 //  * ../design/fonts/*        -> assets/fonts/
 //  * ../design/tokens.json    -> lib/core/design/livada_tokens.dart (generated)
 //
-// Run from the package root: `dart run tool/sync_shared_assets.dart`.
-// `test/tool/shared_assets_sync_test.dart` fails when the copies drift.
+// Run from the package root:
+//
+//   dart run tool/sync_shared_assets.dart           write the copies
+//   dart run tool/sync_shared_assets.dart --check   exit 1 if any is stale
+//
+// `test/tool/shared_assets_sync_test.dart` and `tools/sync-shared.sh --check`
+// fail when the copies drift.
+//
+// The fixtures are compiled into Dart instead of being bundled as assets
+// (F-5): only the fake API imports them, and it is unreachable in release
+// builds, so tree shaking leaves them out of the release binary. Assets
+// would ship in every build.
 import 'dart:convert';
 import 'dart:io';
 
 const String fixturesSource = '../api/fixtures';
-const String fixturesTarget = 'assets/fixtures';
+const String fixturesTarget = 'lib/core/network/fake_api_fixtures.g.dart';
 const String fontsSource = '../design/fonts';
 const String fontsTarget = 'assets/fonts';
 const String tokensSource = '../design/tokens.json';
 const String tokensTarget = 'lib/core/design/livada_tokens.dart';
 
-void main() {
-  final int fixtures = mirrorDirectory(fixturesSource, fixturesTarget);
+void main(List<String> arguments) {
+  final bool check = arguments.contains('--check');
+  if (arguments.any((String a) => a != '--check')) {
+    stderr.writeln('Usage: dart run tool/sync_shared_assets.dart [--check]');
+    exit(64);
+  }
+  final Map<String, String> generated = <String, String>{
+    fixturesTarget: generateFixturesDart(fixturesSource),
+    tokensTarget: generateTokensDart(File(tokensSource).readAsStringSync()),
+  };
+  if (check) {
+    final List<String> stale = <String>[
+      for (final MapEntry<String, String> file in generated.entries)
+        if (!File(file.key).existsSync() ||
+            File(file.key).readAsStringSync() != file.value)
+          file.key,
+      ...staleMirrorFiles(fontsSource, fontsTarget),
+    ];
+    if (stale.isNotEmpty) {
+      stderr
+        ..writeln('Out of date: ${stale.join(', ')}')
+        ..writeln('Run: dart run tool/sync_shared_assets.dart');
+      exit(1);
+    }
+    stdout.writeln('Flutter copies of the shared files are up to date.');
+    return;
+  }
   final int fonts = mirrorDirectory(fontsSource, fontsTarget);
-  File(tokensTarget)
-    ..createSync(recursive: true)
-    ..writeAsStringSync(
-      generateTokensDart(File(tokensSource).readAsStringSync()),
-    );
+  for (final MapEntry<String, String> file in generated.entries) {
+    File(file.key)
+      ..createSync(recursive: true)
+      ..writeAsStringSync(file.value);
+  }
   stdout.writeln(
-    'Synced $fixtures fixtures, $fonts font files and $tokensTarget.',
+    'Synced $fonts font files, $fixturesTarget and $tokensTarget.',
   );
 }
 
@@ -44,6 +80,80 @@ int mirrorDirectory(String source, String target) {
     file.copySync('$target/${file.uri.pathSegments.last}');
   }
   return files.length;
+}
+
+/// The names of the files in which [target] differs from [source] (missing,
+/// extra or different content).
+List<String> staleMirrorFiles(String source, String target) {
+  Map<String, List<int>> filesIn(String directory) {
+    final Directory dir = Directory(directory);
+    return <String, List<int>>{
+      if (dir.existsSync())
+        for (final File file in dir.listSync().whereType<File>())
+          file.uri.pathSegments.last: file.readAsBytesSync(),
+    };
+  }
+
+  final Map<String, List<int>> expected = filesIn(source);
+  final Map<String, List<int>> actual = filesIn(target);
+  bool same(List<int> a, List<int> b) {
+    if (a.length != b.length) {
+      return false;
+    }
+    for (int i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  return <String>[
+    for (final String name in <String>{...expected.keys, ...actual.keys})
+      if (expected[name] == null ||
+          actual[name] == null ||
+          !same(expected[name]!, actual[name]!))
+        '$target/$name',
+  ];
+}
+
+/// Renders every `*.json` file in [source] as one Dart map, file name ->
+/// file content, sorted by name. `tools/sync-shared.sh` produces the same
+/// bytes; keep the two in step.
+String generateFixturesDart(String source) {
+  final List<File> files =
+      Directory(source)
+          .listSync()
+          .whereType<File>()
+          .where((File f) => f.path.endsWith('.json'))
+          .toList()
+        ..sort(
+          (File a, File b) =>
+              a.uri.pathSegments.last.compareTo(b.uri.pathSegments.last),
+        );
+  final StringBuffer out = StringBuffer()
+    ..writeln('// GENERATED FILE - DO NOT EDIT.')
+    ..writeln('// Source: api/fixtures/*.json')
+    ..writeln('// Regenerate with: dart run tool/sync_shared_assets.dart')
+    ..writeln('//')
+    ..writeln('// Imported only by the fake API, which release builds never')
+    ..writeln('// construct, so this map is tree-shaken out of them (F-5).')
+    ..writeln()
+    ..writeln('/// The shared reference responses, by file name.')
+    ..writeln('const Map<String, String> fakeApiFixtures = <String, String>{');
+  for (final File file in files) {
+    final String name = file.uri.pathSegments.last;
+    final String content = file.readAsStringSync();
+    if (content.contains("'''") || name.contains("'")) {
+      throw FormatException('Cannot embed as a raw string', name);
+    }
+    out
+      ..writeln("  '$name': r'''")
+      ..write(content)
+      ..writeln("''',");
+  }
+  out.writeln('};');
+  return out.toString();
 }
 
 /// Renders `design/tokens.json` as Dart constants.

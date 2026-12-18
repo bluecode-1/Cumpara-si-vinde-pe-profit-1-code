@@ -64,7 +64,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String codeResendIn(int seconds) {
-    return 'You can resend the code in $seconds s';
+    String _temp0 = intl.Intl.pluralLogic(
+      seconds,
+      locale: localeName,
+      other: 'You can resend the code in $seconds seconds',
+      one: 'You can resend the code in 1 second',
+    );
+    return '$_temp0';
   }
 
   @override
@@ -86,6 +92,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get consentAi =>
       'I allow automatic photo analysis for title and category suggestions';
+
+  @override
+  String get consentLocation =>
+      'Use of my approximate location for my home area';
 
   @override
   String get consentsRequiredHint =>

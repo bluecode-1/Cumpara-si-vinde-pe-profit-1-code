@@ -6,7 +6,7 @@ import 'package:profitnet/core/database/drift_session_progress_store.dart';
 import 'package:profitnet/core/diagnostics/app_logger.dart';
 import 'package:profitnet/core/security/auth_tokens.dart';
 import 'package:profitnet/core/security/session_tokens.dart';
-import 'package:profitnet/core/session/onboarding_step.dart';
+import 'package:profitnet/core/session/onboarding_step_key.dart';
 import 'package:profitnet/core/session/pending_phone_store.dart';
 import 'package:profitnet/core/session/resume_phone.dart';
 import 'package:profitnet/core/session/server_profile.dart';
@@ -51,7 +51,7 @@ class SessionController extends _$SessionController {
   ///    progress), the server is asked through [fetchServerProfile]
   ///    (spec 7.5): if it says onboarding is done, that is recorded and Home
   ///    opens. On any failure, or without a fetcher, the local step is
-  ///    used, Consents if there is none.
+  ///    used ([onboardingNotStarted], i.e. the first step, if there is none).
   Future<void> restore({ServerProfileFetcher? fetchServerProfile}) async {
     try {
       final AuthTokens? tokens = await _tokens.read();
@@ -65,9 +65,9 @@ class SessionController extends _$SessionController {
       await _forgetPhone();
       final SessionProgress progress =
           await _readProgress() ??
-          SessionProgress(
+          const SessionProgress(
             displayName: '',
-            pendingStep: OnboardingStep.values.first,
+            pendingStep: onboardingNotStarted,
           );
       state = SessionState.signedIn(
         displayName: progress.displayName,
@@ -114,13 +114,14 @@ class SessionController extends _$SessionController {
     await _publish(
       SessionProgress(
         displayName: displayName,
-        pendingStep: onboardingCompleted ? null : OnboardingStep.values.first,
+        pendingStep: onboardingCompleted ? null : onboardingNotStarted,
       ),
     );
   }
 
-  /// Records that the flow moved on to [step].
-  Future<void> advanceTo(OnboardingStep step, {String? displayName}) =>
+  /// Records that the flow moved on to [step] (a key defined by the
+  /// onboarding feature).
+  Future<void> advanceTo(OnboardingStepKey step, {String? displayName}) =>
       _update(pendingStep: step, displayName: displayName);
 
   Future<void> completeOnboarding({String? displayName}) =>
@@ -229,7 +230,7 @@ class SessionController extends _$SessionController {
   }
 
   Future<void> _update({
-    required OnboardingStep? pendingStep,
+    required OnboardingStepKey? pendingStep,
     String? displayName,
   }) async {
     final SessionState current = state;

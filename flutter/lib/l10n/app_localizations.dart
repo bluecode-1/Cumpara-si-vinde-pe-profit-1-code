@@ -192,7 +192,7 @@ abstract class AppLocalizations {
   /// No description provided for @codeResendIn.
   ///
   /// In ro, this message translates to:
-  /// **'Poți retrimite codul în {seconds} s'**
+  /// **'{seconds, plural, one{Poți retrimite codul într-o secundă} few{Poți retrimite codul în {seconds} secunde} other{Poți retrimite codul în {seconds} de secunde}}'**
   String codeResendIn(int seconds);
 
   /// No description provided for @consentsTitle.
@@ -230,6 +230,12 @@ abstract class AppLocalizations {
   /// In ro, this message translates to:
   /// **'Permit analiza automată a fotografiilor pentru sugestii de titlu și categorie'**
   String get consentAi;
+
+  /// Label of the LOCATION consent purpose (granted on the Location step).
+  ///
+  /// In ro, this message translates to:
+  /// **'Folosirea locației aproximative pentru zona de domiciliu'**
+  String get consentLocation;
 
   /// No description provided for @consentsRequiredHint.
   ///

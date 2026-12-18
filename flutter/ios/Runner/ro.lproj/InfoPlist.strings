@@ -1,0 +1,3 @@
+/* Localised Info.plist values (Romanian). Info.plist holds the same text as
+   the fallback. */
+"NSLocationWhenInUseUsageDescription" = "Folosim locația ta doar ca să-ți arătăm ce e aproape de tine. Păstrăm zona aproximativă, nu adresa.";

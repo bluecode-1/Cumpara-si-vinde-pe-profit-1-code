@@ -18,6 +18,7 @@ analyzer:
     - ios/**
     - "**/*.g.dart"
     - "**/*.freezed.dart"
+    - test/core/database/generated_schema/**
 
 # Layer boundaries (domain -> nothing, presentation -> domain, no feature ->
 # feature imports, core -> no feature) cannot be expressed with built-in lints;

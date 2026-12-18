@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
@@ -64,6 +66,38 @@ void main() {
       ),
     ).called(2);
     expect(harness.session, isA<SignedIn>());
+    await unmountScreen(tester, harness.container);
+  });
+
+  testWidgets('while a new code is requested the field and "Resend" are '
+      'locked (F-9)', (WidgetTester tester) async {
+    final Completer<OtpChallenge> resending = Completer<OtpChallenge>();
+    when(() => harness.repository.requestOtp(any()))
+        .thenAnswer((_) => resending.future);
+    harness.container
+        .read(pendingOtpChallengeProvider.notifier)
+        .set(
+          const OtpChallenge(
+            phone: '+40712345678',
+            challengeId: 'challenge-1',
+            retryAfterSeconds: 0,
+          ),
+        );
+    await pumpScreen(tester, const CodeScreen(), container: harness.container);
+
+    await tapText(tester, ro.codeResend);
+    await tester.pump();
+
+    expect(tester.widget<TextField>(find.byType(TextField)).readOnly, isTrue);
+    expect(find.text(ro.codeResend), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    resending.complete(_challenge);
+    await tester.pump();
+    await tester.pump();
+
+    expect(tester.widget<TextField>(find.byType(TextField)).readOnly, isFalse);
+    expect(find.text(ro.codeResendIn(30)), findsOneWidget);
     await unmountScreen(tester, harness.container);
   });
 

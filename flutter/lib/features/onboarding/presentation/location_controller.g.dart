@@ -48,7 +48,7 @@ final class LocationControllerProvider
 }
 
 String _$locationControllerHash() =>
-    r'3e732010027f25d042029d38c189bb37ead339e9';
+    r'0fd375616898f290e411c8063807bea66471c8c9';
 
 /// Step 6: sets the approximate home area, from the device location or
 /// from a manually chosen city.

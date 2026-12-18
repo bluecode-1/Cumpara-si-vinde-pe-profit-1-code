@@ -4,9 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:profitnet/core/config/legal_config.dart';
 import 'package:profitnet/core/error/app_error.dart';
-import 'package:profitnet/core/session/onboarding_step.dart';
 import 'package:profitnet/core/session/session_state.dart';
 import 'package:profitnet/features/onboarding/domain/onboarding_models.dart';
+import 'package:profitnet/features/onboarding/domain/onboarding_step.dart';
 import 'package:profitnet/features/onboarding/presentation/consents_screen.dart';
 
 import '../../../support/controller_harness.dart';
@@ -154,7 +154,7 @@ void main() {
         ),
       ]),
     ).called(1);
-    expect((harness.session as SignedIn).pendingStep, OnboardingStep.name);
+    expect((harness.session as SignedIn).pendingStep, OnboardingStep.name.key);
   });
 
   testWidgets('a failure is shown in a live region and announced', (

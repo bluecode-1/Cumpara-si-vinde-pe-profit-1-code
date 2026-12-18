@@ -32,15 +32,42 @@ abstract interface class SecureKeyValueStore {
 /// [SecureKeyValueStore] on `flutter_secure_storage` (Android
 /// Keystore-encrypted preferences, iOS Keychain).
 final class FlutterSecureKeyValueStore implements SecureKeyValueStore {
-  const FlutterSecureKeyValueStore([
-    this._storage = const FlutterSecureStorage(
-      iOptions: IOSOptions(
-        // Readable by background tasks after the first unlock, never
-        // migrated to another device through backups.
-        accessibility: KeychainAccessibility.first_unlock_this_device,
-      ),
+  const FlutterSecureKeyValueStore([this._storage = secureStorage]);
+
+  /// The options are spelled out rather than left to the plugin's defaults
+  /// (F-11), so a plugin upgrade cannot change them silently; hence the
+  /// "redundant" arguments.
+  ///
+  /// The default names are kept (no `storageNamespace`): changing them would
+  /// orphan the sessions already stored. The Android backup rules
+  /// (`android/app/src/main/res/xml/`) exclude exactly these files.
+  static const FlutterSecureStorage secureStorage = FlutterSecureStorage(
+    aOptions: AndroidOptions(
+      // AES-GCM data, key wrapped with RSA-OAEP in the Android Keystore
+      // (the plugin's standard, non-biometric configuration, API 23+).
+      keyCipherAlgorithm:
+          // ignore: avoid_redundant_argument_values
+          KeyCipherAlgorithm.RSA_ECB_OAEPwithSHA_256andMGF1Padding,
+      // ignore: avoid_redundant_argument_values
+      storageCipherAlgorithm: StorageCipherAlgorithm.AES_GCM_NoPadding,
+      // A value that cannot be decrypted (e.g. restored onto another device
+      // or after a Keystore reset) is wiped: the user is signed out instead
+      // of the app failing on every start.
+      // ignore: avoid_redundant_argument_values
+      resetOnError: true,
+      // Data written with older algorithms is re-encrypted, with a backup
+      // copy kept until the migration has finished.
+      // ignore: avoid_redundant_argument_values
+      migrateOnAlgorithmChange: true,
+      migrateWithBackup: true,
     ),
-  ]);
+    iOptions: IOSOptions(
+      // Readable by background tasks after the first unlock, never
+      // migrated to another device through backups.
+      // ignore: avoid_redundant_argument_values
+      accessibility: KeychainAccessibility.first_unlock_this_device,
+    ),
+  );
 
   final FlutterSecureStorage _storage;
 

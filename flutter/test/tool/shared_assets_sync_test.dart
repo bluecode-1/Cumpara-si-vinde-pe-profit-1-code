@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:profitnet/core/network/fake_api_fixtures.g.dart';
 
 import '../../tool/sync_shared_assets.dart';
 
@@ -30,8 +31,23 @@ void main() {
     }
   }
 
-  test('assets/fixtures is identical to api/fixtures', () {
-    expectMirror(fixturesSource, fixturesTarget);
+  test('the generated fixtures match api/fixtures', () {
+    expect(
+      File(fixturesTarget).readAsStringSync(),
+      generateFixturesDart(fixturesSource),
+    );
+    expect(fakeApiFixtures.keys.toSet(), filesIn(fixturesSource).keys.toSet());
+    for (final MapEntry<String, String> fixture in fakeApiFixtures.entries) {
+      expect(
+        fixture.value,
+        File('$fixturesSource/${fixture.key}').readAsStringSync(),
+        reason: fixture.key,
+      );
+    }
+  });
+
+  test('the --check mode finds no stale copy', () {
+    expect(staleMirrorFiles(fontsSource, fontsTarget), isEmpty);
   });
 
   test('assets/fonts is identical to design/fonts', () {
@@ -45,9 +61,11 @@ void main() {
     );
   });
 
-  test('pubspec declares the fixtures and every Manrope weight', () {
+  test('pubspec declares every Manrope weight and no fixture asset', () {
     final String pubspec = File('pubspec.yaml').readAsStringSync();
-    expect(pubspec, contains('- assets/fixtures/'));
+    // Assets ship in release builds; the fixtures must not (F-5).
+    expect(pubspec, isNot(contains('assets/fixtures')));
+    expect(Directory('assets/fixtures').existsSync(), isFalse);
     for (final String font in filesIn(
       fontsSource,
     ).keys.where((String name) => name.endsWith('.ttf'))) {

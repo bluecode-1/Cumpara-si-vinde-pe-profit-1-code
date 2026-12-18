@@ -47,10 +47,9 @@ flutter:
   uses-material-design: true
   generate: true
 
-  assets:
-    # Reference API responses served by the development-only fake API.
-    # Copied from ../api/fixtures by `dart run tool/sync_shared_assets.dart`.
-    - assets/fixtures/
+  # The reference API responses served by the development-only fake API are
+  # not assets (they would ship in release builds): they are compiled into
+  # lib/core/network/fake_api_fixtures.g.dart, see tool/sync_shared_assets.dart.
 
   fonts:
     - family: Manrope

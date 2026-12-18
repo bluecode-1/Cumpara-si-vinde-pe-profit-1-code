@@ -44,7 +44,7 @@ final class NameControllerProvider
   }
 }
 
-String _$nameControllerHash() => r'e24e10670b95da049b0cc644040963c5dd26e1a9';
+String _$nameControllerHash() => r'07591c7587fe97d1ca7c26644a036d77ffbe7c99';
 
 /// Step 5: validates and saves the display name.
 

@@ -10,12 +10,19 @@ final class FakeLocationService implements LocationService {
   FakeLocationService(this.result);
 
   LocationResult result;
+
+  /// Thrown instead of answering, although the contract says "never
+  /// throws"; for robustness tests.
+  Object? error;
   int calls = 0;
   int settingsOpened = 0;
 
   @override
   Future<LocationResult> currentLocation() async {
     calls++;
+    if (error != null) {
+      Error.throwWithStackTrace(error!, StackTrace.current);
+    }
     return result;
   }
 

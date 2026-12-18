@@ -64,7 +64,14 @@ class AppLocalizationsRo extends AppLocalizations {
 
   @override
   String codeResendIn(int seconds) {
-    return 'Poți retrimite codul în $seconds s';
+    String _temp0 = intl.Intl.pluralLogic(
+      seconds,
+      locale: localeName,
+      other: 'Poți retrimite codul în $seconds de secunde',
+      few: 'Poți retrimite codul în $seconds secunde',
+      one: 'Poți retrimite codul într-o secundă',
+    );
+    return '$_temp0';
   }
 
   @override
@@ -86,6 +93,10 @@ class AppLocalizationsRo extends AppLocalizations {
   @override
   String get consentAi =>
       'Permit analiza automată a fotografiilor pentru sugestii de titlu și categorie';
+
+  @override
+  String get consentLocation =>
+      'Folosirea locației aproximative pentru zona de domiciliu';
 
   @override
   String get consentsRequiredHint =>

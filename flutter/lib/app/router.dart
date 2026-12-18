@@ -1,12 +1,13 @@
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:profitnet/app/adaptive/adaptive_page.dart';
-import 'package:profitnet/core/session/onboarding_step.dart';
+import 'package:profitnet/core/session/onboarding_step_key.dart';
 import 'package:profitnet/core/session/resume_phone.dart';
 import 'package:profitnet/core/session/session_controller.dart';
 import 'package:profitnet/core/session/session_state.dart';
 import 'package:profitnet/features/home/presentation/home_screen.dart';
 import 'package:profitnet/features/onboarding/domain/onboarding_models.dart';
+import 'package:profitnet/features/onboarding/domain/onboarding_step.dart';
 import 'package:profitnet/features/onboarding/presentation/code_screen.dart';
 import 'package:profitnet/features/onboarding/presentation/consents_screen.dart';
 import 'package:profitnet/features/onboarding/presentation/interests_screen.dart';
@@ -62,10 +63,10 @@ String? resolveRedirect({
         return hasPendingOtpChallenge ? null : AppRoutes.phone;
       }
       target = AppRoutes.welcome;
-    case SignedIn(:final OnboardingStep? pendingStep):
+    case SignedIn(:final OnboardingStepKey? pendingStep):
       target = pendingStep == null
           ? AppRoutes.home
-          : AppRoutes.forStep(pendingStep);
+          : AppRoutes.forStep(OnboardingStep.fromKey(pendingStep));
   }
   return location == target ? null : target;
 }

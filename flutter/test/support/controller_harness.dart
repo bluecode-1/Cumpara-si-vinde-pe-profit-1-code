@@ -8,13 +8,13 @@ import 'package:profitnet/core/location/location_service.dart';
 import 'package:profitnet/core/platform/link_opener.dart';
 import 'package:profitnet/core/security/auth_tokens.dart';
 import 'package:profitnet/core/security/token_store.dart';
-import 'package:profitnet/core/session/onboarding_step.dart';
 import 'package:profitnet/core/session/pending_phone_store.dart';
 import 'package:profitnet/core/session/session_controller.dart';
 import 'package:profitnet/core/session/session_progress_store.dart';
 import 'package:profitnet/core/session/session_state.dart';
 import 'package:profitnet/features/onboarding/di/onboarding_providers.dart';
 import 'package:profitnet/features/onboarding/domain/onboarding_repository.dart';
+import 'package:profitnet/features/onboarding/domain/onboarding_step.dart';
 
 import 'fakes.dart';
 
@@ -67,7 +67,7 @@ final class Harness {
       displayName: displayName,
       onboardingCompleted: false,
     );
-    await controller.advanceTo(step);
+    await controller.advanceTo(step.key);
   }
 }
 

@@ -1,4 +1,4 @@
-package ro.profitnet.profitnet
+package ro.profitnet.app
 
 import io.flutter.embedding.android.FlutterActivity
 

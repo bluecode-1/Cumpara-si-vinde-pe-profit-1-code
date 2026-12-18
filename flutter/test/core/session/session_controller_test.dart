@@ -12,7 +12,7 @@ import 'package:profitnet/core/database/drift_session_progress_store.dart';
 import 'package:profitnet/core/diagnostics/app_logger.dart';
 import 'package:profitnet/core/security/auth_tokens.dart';
 import 'package:profitnet/core/security/token_store.dart';
-import 'package:profitnet/core/session/onboarding_step.dart';
+import 'package:profitnet/core/session/onboarding_step_key.dart';
 import 'package:profitnet/core/session/pending_phone_store.dart';
 import 'package:profitnet/core/session/resume_phone.dart';
 import 'package:profitnet/core/session/server_profile.dart';
@@ -20,20 +20,10 @@ import 'package:profitnet/core/session/session_controller.dart';
 import 'package:profitnet/core/session/session_progress_store.dart';
 import 'package:profitnet/core/session/session_state.dart';
 
+import '../../support/broken_stores.dart';
+
 const AuthTokens _tokens = AuthTokens(accessToken: 'a', refreshToken: 'r');
 const String _phone = '+40712345678';
-
-/// A token store whose every operation fails, like a broken Keystore.
-final class _BrokenTokenStore implements TokenStore {
-  @override
-  Future<AuthTokens?> read() async => throw StateError('keystore');
-
-  @override
-  Future<void> write(AuthTokens tokens) async => throw StateError('keystore');
-
-  @override
-  Future<void> clear() async => throw StateError('keystore');
-}
 
 void main() {
   group('DriftSessionProgressStore', () {
@@ -51,8 +41,10 @@ void main() {
     });
 
     test('round-trips every step and the completed state', () async {
-      for (final OnboardingStep? step in <OnboardingStep?>[
-        ...OnboardingStep.values,
+      for (final OnboardingStepKey? step in <OnboardingStepKey?>[
+        'consents',
+        'interests',
+        onboardingNotStarted,
         null,
       ]) {
         final SessionProgress progress = SessionProgress(
@@ -125,10 +117,7 @@ void main() {
 
       expect(
         await DriftSessionProgressStore(upgraded).read(),
-        const SessionProgress(
-          displayName: 'Ioana',
-          pendingStep: OnboardingStep.name,
-        ),
+        const SessionProgress(displayName: 'Ioana', pendingStep: 'name'),
       );
       final DriftPendingPhoneStore phones = DriftPendingPhoneStore(upgraded);
       await phones.save(_phone, DateTime.utc(2026, 12, 16));
@@ -191,6 +180,44 @@ void main() {
       expect(await store.read(), isNull);
     });
 
+    test('a failed write leaves the previous pair whole (F-4)', () async {
+      final FlakySecureKeyValueStore flaky = FlakySecureKeyValueStore();
+      final SecureTokenStore flakyStore = SecureTokenStore(flaky);
+      const AuthTokens old = AuthTokens(accessToken: 'a1', refreshToken: 'r1');
+      await flakyStore.write(old);
+      final int writesBefore = flaky.writes;
+
+      flaky.failWrites = true;
+      await expectLater(
+        flakyStore.write(
+          const AuthTokens(accessToken: 'a2', refreshToken: 'r2'),
+        ),
+        throwsStateError,
+      );
+
+      // One write per save: there is no moment with a new access token
+      // next to the old refresh token.
+      expect(flaky.writes - writesBefore, 1);
+      flaky.failWrites = false;
+      expect(await flakyStore.read(), old);
+    });
+
+    test('a failing secure storage read is reported, not hidden as "no '
+        'session"', () async {
+      final FlakySecureKeyValueStore flaky = FlakySecureKeyValueStore()
+        ..failReads = true;
+      // SessionController.restore() catches this and signs out (F-1).
+      await expectLater(SecureTokenStore(flaky).read(), throwsStateError);
+    });
+
+    test('an unparseable expiry keeps the pair, without an expiry', () async {
+      storage.values[SecureTokenStore.sessionKey] = '{"accessToken":"a","refreshToken":"r","accessTokenExpiresAt":"soon"}';
+      expect(
+        await store.read(),
+        const AuthTokens(accessToken: 'a', refreshToken: 'r'),
+      );
+    });
+
     test('an unreadable value is no session', () async {
       for (final String value in <String>[
         'not json',
@@ -236,7 +263,7 @@ void main() {
     });
 
     test(
-      'a new user starts onboarding at Consents; tokens are stored',
+      'a new user starts onboarding at the beginning; tokens are stored',
       () async {
         final ProviderContainer container = launch();
         await container
@@ -250,7 +277,7 @@ void main() {
           container.read(sessionControllerProvider),
           const SessionState.signedIn(
             displayName: '',
-            pendingStep: OnboardingStep.consents,
+            pendingStep: onboardingNotStarted,
           ),
         );
         expect(await tokenStore.read(), _tokens);
@@ -283,8 +310,8 @@ void main() {
           displayName: '',
           onboardingCompleted: false,
         );
-        await first.advanceTo(OnboardingStep.name);
-        await first.advanceTo(OnboardingStep.location, displayName: 'Ioana');
+        await first.advanceTo('name');
+        await first.advanceTo('location', displayName: 'Ioana');
 
         final ProviderContainer relaunched = launch();
         await relaunched.read(sessionControllerProvider.notifier).restore();
@@ -292,7 +319,7 @@ void main() {
           relaunched.read(sessionControllerProvider),
           const SessionState.signedIn(
             displayName: 'Ioana',
-            pendingStep: OnboardingStep.location,
+            pendingStep: 'location',
           ),
         );
 
@@ -344,7 +371,7 @@ void main() {
       final ProviderContainer container = launch();
       await container
           .read(sessionControllerProvider.notifier)
-          .advanceTo(OnboardingStep.name);
+          .advanceTo('name');
       expect(
         container.read(sessionControllerProvider),
         const SessionState.signedOut(),
@@ -355,7 +382,7 @@ void main() {
       Future<ServerProfile> onboarded() async =>
           const ServerProfile(displayName: 'Ioana', onboardingCompleted: true);
 
-      test('tokens without local progress resume at Consents', () async {
+      test('tokens without local progress restart onboarding', () async {
         await tokenStore.write(_tokens);
         final ProviderContainer container = launch();
         await container.read(sessionControllerProvider.notifier).restore();
@@ -363,7 +390,7 @@ void main() {
           container.read(sessionControllerProvider),
           const SessionState.signedIn(
             displayName: '',
-            pendingStep: OnboardingStep.consents,
+            pendingStep: onboardingNotStarted,
           ),
         );
         expect(await tokenStore.read(), _tokens);
@@ -394,7 +421,7 @@ void main() {
           displayName: '',
           onboardingCompleted: false,
         );
-        await first.advanceTo(OnboardingStep.interests, displayName: 'Ioana');
+        await first.advanceTo('interests', displayName: 'Ioana');
 
         final ProviderContainer relaunched = launch();
         await relaunched
@@ -440,7 +467,7 @@ void main() {
             );
         const SessionState consents = SessionState.signedIn(
           displayName: '',
-          pendingStep: OnboardingStep.consents,
+          pendingStep: onboardingNotStarted,
         );
         for (final ServerProfileFetcher fetcher in <ServerProfileFetcher>[
           () async =>
@@ -492,7 +519,7 @@ void main() {
             container.read(sessionControllerProvider),
             const SessionState.signedIn(
               displayName: '',
-              pendingStep: OnboardingStep.consents,
+              pendingStep: onboardingNotStarted,
             ),
           );
           expect(logger.lines.last, contains('error=TimeoutException'));
@@ -505,7 +532,7 @@ void main() {
         'an unreadable and unclearable token store ends signed out',
         () async {
           final ProviderContainer container = launch(
-            tokens: _BrokenTokenStore(),
+            tokens: BrokenTokenStore(),
           );
           await container.read(sessionControllerProvider.notifier).restore();
           expect(
@@ -525,10 +552,10 @@ void main() {
             overrides: [
               tokenStoreProvider.overrideWithValue(InMemoryTokenStore(_tokens)),
               sessionProgressStoreProvider.overrideWithValue(
-                _BrokenProgressStore(),
+                BrokenProgressStore(),
               ),
               pendingPhoneStoreProvider.overrideWithValue(
-                _BrokenPendingPhoneStore(),
+                BrokenPendingPhoneStore(),
               ),
               appLoggerProvider.overrideWithValue(logger),
             ],
@@ -546,7 +573,7 @@ void main() {
             container.read(sessionControllerProvider),
             const SessionState.signedIn(
               displayName: '',
-              pendingStep: OnboardingStep.consents,
+              pendingStep: onboardingNotStarted,
             ),
           );
           expect(logger.lines, <Matcher>[
@@ -557,7 +584,7 @@ void main() {
       });
 
       test('signOut() never throws and always ends signed out', () async {
-        final ProviderContainer container = launch(tokens: _BrokenTokenStore());
+        final ProviderContainer container = launch(tokens: BrokenTokenStore());
         await container.read(sessionControllerProvider.notifier).signOut();
         expect(
           container.read(sessionControllerProvider),
@@ -638,7 +665,7 @@ void main() {
         final ProviderContainer container = ProviderContainer.test(
           overrides: [
             pendingPhoneStoreProvider.overrideWithValue(
-              _BrokenPendingPhoneStore(),
+              BrokenPendingPhoneStore(),
             ),
             appLoggerProvider.overrideWithValue(logger),
           ],
@@ -651,28 +678,4 @@ void main() {
       });
     });
   });
-}
-
-final class _BrokenProgressStore implements SessionProgressStore {
-  @override
-  Future<SessionProgress?> read() async => throw StateError('sqlite');
-
-  @override
-  Future<void> write(SessionProgress progress) async =>
-      throw StateError('sqlite');
-
-  @override
-  Future<void> clear() async => throw StateError('sqlite');
-}
-
-final class _BrokenPendingPhoneStore implements PendingPhoneStore {
-  @override
-  Future<SavedPhone?> read() async => throw StateError('sqlite');
-
-  @override
-  Future<void> save(String phone, DateTime savedAt) async =>
-      throw StateError('sqlite');
-
-  @override
-  Future<void> clear() async => throw StateError('sqlite');
 }

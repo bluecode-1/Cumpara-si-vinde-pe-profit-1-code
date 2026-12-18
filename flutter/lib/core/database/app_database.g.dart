@@ -18,18 +18,17 @@ class $OnboardingProgressTable extends OnboardingProgress
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _pendingStepMeta = const VerificationMeta(
+    'pendingStep',
+  );
   @override
-  late final GeneratedColumnWithTypeConverter<OnboardingStep?, String>
-  pendingStep =
-      GeneratedColumn<String>(
-        'pending_step',
-        aliasedName,
-        true,
-        type: DriftSqlType.string,
-        requiredDuringInsert: false,
-      ).withConverter<OnboardingStep?>(
-        $OnboardingProgressTable.$converterpendingStepn,
-      );
+  late final GeneratedColumn<String> pendingStep = GeneratedColumn<String>(
+    'pending_step',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _displayNameMeta = const VerificationMeta(
     'displayName',
   );
@@ -75,6 +74,15 @@ class $OnboardingProgressTable extends OnboardingProgress
     if (data.containsKey('id')) {
       context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
     }
+    if (data.containsKey('pending_step')) {
+      context.handle(
+        _pendingStepMeta,
+        pendingStep.isAcceptableOrUnknown(
+          data['pending_step']!,
+          _pendingStepMeta,
+        ),
+      );
+    }
     if (data.containsKey('display_name')) {
       context.handle(
         _displayNameMeta,
@@ -105,11 +113,9 @@ class $OnboardingProgressTable extends OnboardingProgress
         DriftSqlType.int,
         data['${effectivePrefix}id'],
       )!,
-      pendingStep: $OnboardingProgressTable.$converterpendingStepn.fromSql(
-        attachedDatabase.typeMapping.read(
-          DriftSqlType.string,
-          data['${effectivePrefix}pending_step'],
-        ),
+      pendingStep: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pending_step'],
       ),
       displayName: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -126,13 +132,6 @@ class $OnboardingProgressTable extends OnboardingProgress
   $OnboardingProgressTable createAlias(String alias) {
     return $OnboardingProgressTable(attachedDatabase, alias);
   }
-
-  static JsonTypeConverter2<OnboardingStep, String, String>
-  $converterpendingStep = const EnumNameConverter<OnboardingStep>(
-    OnboardingStep.values,
-  );
-  static JsonTypeConverter2<OnboardingStep?, String?, String?>
-  $converterpendingStepn = JsonTypeConverter2.asNullable($converterpendingStep);
 }
 
 class OnboardingProgressRow extends DataClass
@@ -140,8 +139,10 @@ class OnboardingProgressRow extends DataClass
   /// Always [singletonId]; the table holds at most one row.
   final int id;
 
-  /// The step to resume at; `NULL` once onboarding has been completed.
-  final OnboardingStep? pendingStep;
+  /// Key of the step to resume at (an `OnboardingStepKey`, owned by the
+  /// onboarding feature); `NULL` once onboarding has been completed.
+  /// Schema version 2 stored the same text through an enum converter.
+  final String? pendingStep;
   final String displayName;
   final DateTime updatedAt;
   const OnboardingProgressRow({
@@ -155,9 +156,7 @@ class OnboardingProgressRow extends DataClass
     final map = <String, Expression>{};
     map['id'] = Variable<int>(id);
     if (!nullToAbsent || pendingStep != null) {
-      map['pending_step'] = Variable<String>(
-        $OnboardingProgressTable.$converterpendingStepn.toSql(pendingStep),
-      );
+      map['pending_step'] = Variable<String>(pendingStep);
     }
     map['display_name'] = Variable<String>(displayName);
     map['updated_at'] = Variable<DateTime>(updatedAt);
@@ -182,9 +181,7 @@ class OnboardingProgressRow extends DataClass
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return OnboardingProgressRow(
       id: serializer.fromJson<int>(json['id']),
-      pendingStep: $OnboardingProgressTable.$converterpendingStepn.fromJson(
-        serializer.fromJson<String?>(json['pendingStep']),
-      ),
+      pendingStep: serializer.fromJson<String?>(json['pendingStep']),
       displayName: serializer.fromJson<String>(json['displayName']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
@@ -194,9 +191,7 @@ class OnboardingProgressRow extends DataClass
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
       'id': serializer.toJson<int>(id),
-      'pendingStep': serializer.toJson<String?>(
-        $OnboardingProgressTable.$converterpendingStepn.toJson(pendingStep),
-      ),
+      'pendingStep': serializer.toJson<String?>(pendingStep),
       'displayName': serializer.toJson<String>(displayName),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
@@ -204,7 +199,7 @@ class OnboardingProgressRow extends DataClass
 
   OnboardingProgressRow copyWith({
     int? id,
-    Value<OnboardingStep?> pendingStep = const Value.absent(),
+    Value<String?> pendingStep = const Value.absent(),
     String? displayName,
     DateTime? updatedAt,
   }) => OnboardingProgressRow(
@@ -252,7 +247,7 @@ class OnboardingProgressRow extends DataClass
 class OnboardingProgressCompanion
     extends UpdateCompanion<OnboardingProgressRow> {
   final Value<int> id;
-  final Value<OnboardingStep?> pendingStep;
+  final Value<String?> pendingStep;
   final Value<String> displayName;
   final Value<DateTime> updatedAt;
   const OnboardingProgressCompanion({
@@ -283,7 +278,7 @@ class OnboardingProgressCompanion
 
   OnboardingProgressCompanion copyWith({
     Value<int>? id,
-    Value<OnboardingStep?>? pendingStep,
+    Value<String?>? pendingStep,
     Value<String>? displayName,
     Value<DateTime>? updatedAt,
   }) {
@@ -302,11 +297,7 @@ class OnboardingProgressCompanion
       map['id'] = Variable<int>(id.value);
     }
     if (pendingStep.present) {
-      map['pending_step'] = Variable<String>(
-        $OnboardingProgressTable.$converterpendingStepn.toSql(
-          pendingStep.value,
-        ),
-      );
+      map['pending_step'] = Variable<String>(pendingStep.value);
     }
     if (displayName.present) {
       map['display_name'] = Variable<String>(displayName.value);
@@ -599,14 +590,14 @@ abstract class _$AppDatabase extends GeneratedDatabase {
 typedef $$OnboardingProgressTableCreateCompanionBuilder =
     OnboardingProgressCompanion Function({
       Value<int> id,
-      Value<OnboardingStep?> pendingStep,
+      Value<String?> pendingStep,
       Value<String> displayName,
       required DateTime updatedAt,
     });
 typedef $$OnboardingProgressTableUpdateCompanionBuilder =
     OnboardingProgressCompanion Function({
       Value<int> id,
-      Value<OnboardingStep?> pendingStep,
+      Value<String?> pendingStep,
       Value<String> displayName,
       Value<DateTime> updatedAt,
     });
@@ -625,10 +616,9 @@ class $$OnboardingProgressTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
-  ColumnWithTypeConverterFilters<OnboardingStep?, OnboardingStep, String>
-  get pendingStep => $composableBuilder(
+  ColumnFilters<String> get pendingStep => $composableBuilder(
     column: $table.pendingStep,
-    builder: (column) => ColumnWithTypeConverterFilters(column),
+    builder: (column) => ColumnFilters(column),
   );
 
   ColumnFilters<String> get displayName => $composableBuilder(
@@ -684,11 +674,10 @@ class $$OnboardingProgressTableAnnotationComposer
   GeneratedColumn<int> get id =>
       $composableBuilder(column: $table.id, builder: (column) => column);
 
-  GeneratedColumnWithTypeConverter<OnboardingStep?, String> get pendingStep =>
-      $composableBuilder(
-        column: $table.pendingStep,
-        builder: (column) => column,
-      );
+  GeneratedColumn<String> get pendingStep => $composableBuilder(
+    column: $table.pendingStep,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<String> get displayName => $composableBuilder(
     column: $table.displayName,
@@ -740,7 +729,7 @@ class $$OnboardingProgressTableTableManager
           updateCompanionCallback:
               ({
                 Value<int> id = const Value.absent(),
-                Value<OnboardingStep?> pendingStep = const Value.absent(),
+                Value<String?> pendingStep = const Value.absent(),
                 Value<String> displayName = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
               }) => OnboardingProgressCompanion(
@@ -752,7 +741,7 @@ class $$OnboardingProgressTableTableManager
           createCompanionCallback:
               ({
                 Value<int> id = const Value.absent(),
-                Value<OnboardingStep?> pendingStep = const Value.absent(),
+                Value<String?> pendingStep = const Value.absent(),
                 Value<String> displayName = const Value.absent(),
                 required DateTime updatedAt,
               }) => OnboardingProgressCompanion.insert(

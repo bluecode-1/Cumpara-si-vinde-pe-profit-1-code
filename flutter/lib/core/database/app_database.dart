@@ -1,6 +1,5 @@
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
-import 'package:profitnet/core/session/onboarding_step.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'app_database.g.dart';
@@ -12,8 +11,10 @@ class OnboardingProgress extends Table {
   /// Always [singletonId]; the table holds at most one row.
   IntColumn get id => integer()();
 
-  /// The step to resume at; `NULL` once onboarding has been completed.
-  TextColumn get pendingStep => textEnum<OnboardingStep>().nullable()();
+  /// Key of the step to resume at (an `OnboardingStepKey`, owned by the
+  /// onboarding feature); `NULL` once onboarding has been completed.
+  /// Schema version 2 stored the same text through an enum converter.
+  TextColumn get pendingStep => text().nullable()();
 
   TextColumn get displayName => text().withDefault(const Constant(''))();
 

@@ -4,13 +4,13 @@ import 'package:profitnet/core/error/app_error.dart';
 import 'package:profitnet/core/error/failure_handling.dart';
 import 'package:profitnet/core/location/location_service.dart';
 import 'package:profitnet/core/model/geo_point.dart';
-import 'package:profitnet/core/session/onboarding_step.dart';
 import 'package:profitnet/core/session/session_controller.dart';
 import 'package:profitnet/features/onboarding/di/onboarding_providers.dart';
 import 'package:profitnet/features/onboarding/domain/city.dart';
 import 'package:profitnet/features/onboarding/domain/coordinate_rounding.dart';
 import 'package:profitnet/features/onboarding/domain/onboarding_models.dart';
 import 'package:profitnet/features/onboarding/domain/onboarding_repository.dart';
+import 'package:profitnet/features/onboarding/domain/onboarding_step.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'location_controller.freezed.dart';
@@ -28,16 +28,32 @@ enum LocationIssue {
   unavailable,
 }
 
+/// The request a [LocationState] is waiting for; tells the screen which
+/// button shows the progress indicator (F-10).
+enum LocationAction {
+  /// "Use my location": permission, position, then saving.
+  deviceLocation,
+
+  /// A city picked from the list is being saved.
+  city,
+}
+
 @freezed
 abstract class LocationState with _$LocationState {
   const factory LocationState({
-    @Default(false) bool isBusy,
+    /// `null` when idle.
+    LocationAction? pending,
 
     /// Set when the device location could not be used: the screen explains
     /// why and points the user to the city list.
     LocationIssue? issue,
     AppError? error,
   }) = _LocationState;
+
+  const LocationState._();
+
+  /// Whether a request is running; both buttons are disabled meanwhile.
+  bool get isBusy => pending != null;
 }
 
 /// Step 6: sets the approximate home area, from the device location or
@@ -61,8 +77,21 @@ class LocationController extends _$LocationController {
       sessionControllerProvider.notifier,
     );
     final AppLogger logger = ref.read(appLoggerProvider);
-    state = const LocationState(isBusy: true);
-    final LocationResult result = await locationService.currentLocation();
+    state = const LocationState(pending: LocationAction.deviceLocation);
+    LocationResult result;
+    try {
+      result = await locationService.currentLocation();
+    } on Object catch (error, stackTrace) {
+      // The service promises not to throw; should it, the spinner must
+      // still end (F-2) and the city list stays available.
+      logger.error(
+        'location_lookup_failed',
+        operation: 'location',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      result = const LocationUnavailable();
+    }
     final LocationIssue? issue = switch (result) {
       LocationFound() => null,
       LocationPermissionDenied() => LocationIssue.denied,
@@ -91,7 +120,7 @@ class LocationController extends _$LocationController {
       return;
     }
     final LocationIssue? keepIssue = state.issue;
-    state = state.copyWith(isBusy: true, error: null);
+    state = state.copyWith(pending: LocationAction.city, error: null);
     await _save(
       ref.read(onboardingRepositoryProvider),
       ref.read(sessionControllerProvider.notifier),
@@ -122,7 +151,7 @@ class LocationController extends _$LocationController {
       }
       // Only the ~1 km area leaves the device, never the exact position.
       await repository.updateHomeLocation(roundForPrivacy(point));
-      await session.advanceTo(OnboardingStep.interests);
+      await session.advanceTo(OnboardingStep.interests.key);
     } on Object catch (error, stackTrace) {
       if (ref.mounted) {
         state = LocationState(

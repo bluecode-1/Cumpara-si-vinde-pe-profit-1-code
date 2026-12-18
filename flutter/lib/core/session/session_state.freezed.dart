@@ -120,7 +120,7 @@ return signedIn(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  signedOut,TResult Function( String displayName,  OnboardingStep? pendingStep)?  signedIn,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  signedOut,TResult Function( String displayName,  OnboardingStepKey? pendingStep)?  signedIn,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case SignedOut() when signedOut != null:
 return signedOut();case SignedIn() when signedIn != null:
@@ -142,7 +142,7 @@ return signedIn(_that.displayName,_that.pendingStep);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  signedOut,required TResult Function( String displayName,  OnboardingStep? pendingStep)  signedIn,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  signedOut,required TResult Function( String displayName,  OnboardingStepKey? pendingStep)  signedIn,}) {final _that = this;
 switch (_that) {
 case SignedOut():
 return signedOut();case SignedIn():
@@ -160,7 +160,7 @@ return signedIn(_that.displayName,_that.pendingStep);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  signedOut,TResult? Function( String displayName,  OnboardingStep? pendingStep)?  signedIn,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  signedOut,TResult? Function( String displayName,  OnboardingStepKey? pendingStep)?  signedIn,}) {final _that = this;
 switch (_that) {
 case SignedOut() when signedOut != null:
 return signedOut();case SignedIn() when signedIn != null:
@@ -212,7 +212,7 @@ class SignedIn implements SessionState {
   
 
  final  String displayName;
- final  OnboardingStep? pendingStep;
+ final  OnboardingStepKey? pendingStep;
 
 /// Create a copy of SessionState
 /// with the given fields replaced by the non-null parameter values.
@@ -246,7 +246,7 @@ abstract mixin class $SignedInCopyWith<$Res> implements $SessionStateCopyWith<$R
   factory $SignedInCopyWith(SignedIn value, $Res Function(SignedIn) _then) = _$SignedInCopyWithImpl;
 @useResult
 $Res call({
- String displayName, OnboardingStep? pendingStep
+ String displayName, OnboardingStepKey? pendingStep
 });
 
 
@@ -267,7 +267,7 @@ class _$SignedInCopyWithImpl<$Res>
   return _then(SignedIn(
 displayName: null == displayName ? _self.displayName : displayName // ignore: cast_nullable_to_non_nullable
 as String,pendingStep: freezed == pendingStep ? _self.pendingStep : pendingStep // ignore: cast_nullable_to_non_nullable
-as OnboardingStep?,
+as OnboardingStepKey?,
   ));
 }
 

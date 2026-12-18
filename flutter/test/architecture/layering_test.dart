@@ -162,4 +162,19 @@ void main() {
       isEmpty,
     );
   });
+
+  test('the onboarding steps are defined by the feature, not by core '
+      '(F-16)', () {
+    final List<String> offenders = <String>[
+      for (final File file
+          in Directory('lib/core')
+              .listSync(recursive: true)
+              .whereType<File>()
+              .where((File f) => f.path.endsWith('.dart')))
+        if (file.readAsStringSync().contains('OnboardingStep.') ||
+            file.readAsStringSync().contains('enum OnboardingStep'))
+          file.path,
+    ];
+    expect(offenders, isEmpty);
+  });
 }

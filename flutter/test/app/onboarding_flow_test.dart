@@ -12,12 +12,12 @@ import 'package:profitnet/core/network/dio_provider.dart';
 import 'package:profitnet/core/network/fake_api_interceptor.dart';
 import 'package:profitnet/core/security/auth_tokens.dart';
 import 'package:profitnet/core/security/token_store.dart';
-import 'package:profitnet/core/session/onboarding_step.dart';
 import 'package:profitnet/core/session/pending_phone_store.dart';
 import 'package:profitnet/core/session/session_controller.dart';
 import 'package:profitnet/core/session/session_progress_store.dart';
 import 'package:profitnet/core/session/session_state.dart';
 import 'package:profitnet/features/home/presentation/home_screen.dart';
+import 'package:profitnet/features/onboarding/domain/onboarding_step.dart';
 import 'package:profitnet/features/onboarding/presentation/code_screen.dart';
 import 'package:profitnet/features/onboarding/presentation/consents_screen.dart';
 import 'package:profitnet/features/onboarding/presentation/name_screen.dart';
@@ -173,7 +173,7 @@ void main() {
     await tester.enterText(find.byType(TextField), '712345678');
     await robot.tap(ro.phoneCta);
     await robot.waitFor<CodeScreen>();
-    expect(find.text('Poți retrimite codul în 30 s'), findsOneWidget);
+    expect(find.text('Poți retrimite codul în 30 de secunde'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), '000000');
     await tester.pumpAndSettle();
@@ -240,9 +240,9 @@ void main() {
     expect(find.byType(WelcomeScreen), findsNothing);
     expect(
       relaunched.read(sessionControllerProvider),
-      const SessionState.signedIn(
+      SessionState.signedIn(
         displayName: '',
-        pendingStep: OnboardingStep.name,
+        pendingStep: OnboardingStep.name.key,
       ),
     );
   });

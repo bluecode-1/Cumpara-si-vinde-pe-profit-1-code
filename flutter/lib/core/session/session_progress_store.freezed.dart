@@ -16,7 +16,7 @@ T _$identity<T>(T value) => value;
 mixin _$SessionProgress {
 
  String get displayName;/// `null` once onboarding has been completed.
- OnboardingStep? get pendingStep;
+ OnboardingStepKey? get pendingStep;
 /// Create a copy of SessionProgress
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -52,7 +52,7 @@ abstract mixin class $SessionProgressCopyWith<$Res>  {
   factory $SessionProgressCopyWith(SessionProgress value, $Res Function(SessionProgress) _then) = _$SessionProgressCopyWithImpl;
 @useResult
 $Res call({
- String displayName, OnboardingStep? pendingStep
+ String displayName, OnboardingStepKey? pendingStep
 });
 
 
@@ -73,7 +73,7 @@ class _$SessionProgressCopyWithImpl<$Res>
   return _then(SessionProgress(
 displayName: null == displayName ? _self.displayName : displayName // ignore: cast_nullable_to_non_nullable
 as String,pendingStep: freezed == pendingStep ? _self.pendingStep : pendingStep // ignore: cast_nullable_to_non_nullable
-as OnboardingStep?,
+as OnboardingStepKey?,
   ));
 }
 
@@ -158,7 +158,7 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String displayName,  OnboardingStep? pendingStep)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String displayName,  OnboardingStepKey? pendingStep)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _SessionProgress() when $default != null:
 return $default(_that.displayName,_that.pendingStep);case _:
@@ -179,7 +179,7 @@ return $default(_that.displayName,_that.pendingStep);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String displayName,  OnboardingStep? pendingStep)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String displayName,  OnboardingStepKey? pendingStep)  $default,) {final _that = this;
 switch (_that) {
 case _SessionProgress():
 return $default(_that.displayName,_that.pendingStep);case _:
@@ -199,7 +199,7 @@ return $default(_that.displayName,_that.pendingStep);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String displayName,  OnboardingStep? pendingStep)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String displayName,  OnboardingStepKey? pendingStep)?  $default,) {final _that = this;
 switch (_that) {
 case _SessionProgress() when $default != null:
 return $default(_that.displayName,_that.pendingStep);case _:
@@ -219,7 +219,7 @@ class _SessionProgress implements SessionProgress {
 
 @override final  String displayName;
 /// `null` once onboarding has been completed.
-@override final  OnboardingStep? pendingStep;
+@override final  OnboardingStepKey? pendingStep;
 
 /// Create a copy of SessionProgress
 /// with the given fields replaced by the non-null parameter values.
@@ -253,7 +253,7 @@ abstract mixin class _$SessionProgressCopyWith<$Res> implements $SessionProgress
   factory _$SessionProgressCopyWith(_SessionProgress value, $Res Function(_SessionProgress) _then) = __$SessionProgressCopyWithImpl;
 @override @useResult
 $Res call({
- String displayName, OnboardingStep? pendingStep
+ String displayName, OnboardingStepKey? pendingStep
 });
 
 
@@ -274,7 +274,7 @@ class __$SessionProgressCopyWithImpl<$Res>
   return _then(_SessionProgress(
 displayName: null == displayName ? _self.displayName : displayName // ignore: cast_nullable_to_non_nullable
 as String,pendingStep: freezed == pendingStep ? _self.pendingStep : pendingStep // ignore: cast_nullable_to_non_nullable
-as OnboardingStep?,
+as OnboardingStepKey?,
   ));
 }
 

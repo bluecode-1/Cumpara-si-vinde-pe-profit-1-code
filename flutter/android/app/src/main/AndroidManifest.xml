@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Only the approximate home area is needed (coordinates are rounded to
          ~1 km before they leave the device), so fine location is not requested. -->
@@ -6,6 +7,9 @@
     <application
         android:label="ProfitNet"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/full_backup_content"
+        tools:targetApi="31"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

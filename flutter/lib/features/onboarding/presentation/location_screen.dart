@@ -17,15 +17,21 @@ class LocationScreen extends ConsumerWidget {
   const LocationScreen({super.key});
 
   Future<void> _pickCity(BuildContext context, WidgetRef ref) async {
+    // Everything that needs `ref` or `context` is taken before the picker
+    // is awaited: the screen may be gone when it closes (F-10).
+    final LocationController controller = ref.read(
+      locationControllerProvider.notifier,
+    );
     final City? city = await showAdaptiveOptionPicker<City>(
       context: context,
       title: AppLocalizations.of(context).locationPickCity,
       options: manualCities,
       labelOf: (City city) => city.name,
     );
-    if (city != null) {
-      await ref.read(locationControllerProvider.notifier).pickCity(city);
+    if (city == null || !context.mounted) {
+      return;
     }
+    await controller.pickCity(city);
   }
 
   @override
@@ -46,18 +52,28 @@ class LocationScreen extends ConsumerWidget {
       title: l10n.locationTitle,
       subtitle: l10n.locationSubtitle,
       actions: <Widget>[
+        // Only the button that was pressed shows the progress indicator;
+        // both are disabled while a request runs.
         PrimaryButton(
           label: l10n.locationUseMine,
-          isLoading: state.isBusy,
-          onPressed: ref
-              .read(locationControllerProvider.notifier)
-              .useMyLocation,
+          isLoading: state.pending == LocationAction.deviceLocation,
+          onPressed: state.isBusy
+              ? null
+              : ref.read(locationControllerProvider.notifier).useMyLocation,
         ),
         OutlinedButton(
           onPressed: state.isBusy ? null : () => _pickCity(context, ref),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: LivadaSpacing.xs),
-            child: Text(l10n.locationPickCity, textAlign: TextAlign.center),
+            child: state.pending == LocationAction.city
+                ? SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator.adaptive(
+                      strokeWidth: 2,
+                      semanticsLabel: l10n.loading,
+                    ),
+                  )
+                : Text(l10n.locationPickCity, textAlign: TextAlign.center),
           ),
         ),
       ],
