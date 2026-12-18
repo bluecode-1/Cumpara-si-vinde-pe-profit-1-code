@@ -1,6 +1,5 @@
 package ro.profitnet.app.feature.home.ui;
 
-import android.net.Uri;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -11,13 +10,11 @@ import androidx.annotation.Nullable;
 import androidx.core.view.ViewCompat;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
-import androidx.navigation.NavController;
-import androidx.navigation.NavDeepLinkRequest;
-import androidx.navigation.NavOptions;
 import androidx.navigation.fragment.NavHostFragment;
 
 import dagger.hilt.android.AndroidEntryPoint;
 import ro.profitnet.app.core.common.navigation.DeepLinks;
+import ro.profitnet.app.core.navigation.SafeNavigation;
 import ro.profitnet.app.feature.home.R;
 import ro.profitnet.app.feature.home.databinding.FragmentHomeBinding;
 
@@ -46,26 +43,20 @@ public class HomeFragment extends Fragment {
         binding.logoutButton.setOnClickListener(v -> viewModel.onLogoutClicked());
 
         viewModel.getState().observe(getViewLifecycleOwner(), state -> {
-            binding.greeting.setText(getString(R.string.home_greeting, state.getDisplayName()));
+            String name = state.getDisplayName();
+            binding.greeting.setText(name.isEmpty()
+                    ? getString(R.string.home_greeting_no_name)
+                    : getString(R.string.home_greeting, name));
             binding.logoutButton.setEnabled(!state.isLoggingOut());
             binding.progress.setVisibility(state.isLoggingOut() ? View.VISIBLE : View.INVISIBLE);
         });
         viewModel.getLoggedOut().observe(getViewLifecycleOwner(), event -> {
             if (event.getContentIfNotHandled() != null) {
-                navigateToOnboarding();
+                // Back to the welcome screen, with nothing left on the back stack.
+                SafeNavigation.navigateClearingBackStack(
+                        NavHostFragment.findNavController(this), DeepLinks.ONBOARDING);
             }
         });
-    }
-
-    /** Back to the welcome screen, with nothing left on the back stack. */
-    private void navigateToOnboarding() {
-        NavController navController = NavHostFragment.findNavController(this);
-        NavOptions options = new NavOptions.Builder()
-                .setPopUpTo(navController.getGraph().getId(), true)
-                .build();
-        navController.navigate(
-                NavDeepLinkRequest.Builder.fromUri(Uri.parse(DeepLinks.ONBOARDING)).build(),
-                options);
     }
 
     @Override

@@ -8,8 +8,8 @@ import javax.inject.Inject;
 
 import dagger.hilt.android.lifecycle.HiltViewModel;
 import ro.profitnet.app.core.common.AppExecutors;
+import ro.profitnet.app.core.common.BackgroundTasks;
 import ro.profitnet.app.core.common.Event;
-import ro.profitnet.app.core.database.onboarding.OnboardingProgressDao;
 import ro.profitnet.app.core.security.SessionManager;
 
 /**
@@ -20,32 +20,33 @@ import ro.profitnet.app.core.security.SessionManager;
 public class MainViewModel extends ViewModel {
 
     private final SessionManager sessionManager;
+    private final BackgroundTasks tasks;
     private final MutableLiveData<StartDestination> startDestination = new MutableLiveData<>();
     private final MutableLiveData<Event<Boolean>> sessionExpired = new MutableLiveData<>();
     private final SessionManager.SessionExpiredListener expiredListener;
 
     @Inject
     public MainViewModel(StartDestinationResolver resolver, SessionManager sessionManager,
-            OnboardingProgressDao progressDao, AppExecutors executors) {
+            AppExecutors executors) {
         this.sessionManager = sessionManager;
-        // Called on a network thread, right after the tokens were cleared.
-        this.expiredListener = () -> {
-            progressDao.clear();
-            executors.main().execute(() -> sessionExpired.setValue(new Event<>(Boolean.TRUE)));
-        };
+        this.tasks = new BackgroundTasks(executors);
+        // Called on a network thread, right after the tokens were cleared. Clearing the local
+        // progress is not this screen's job: SessionExpiryCleanup does it, activity or not.
+        this.expiredListener = () -> executors.main().execute(
+                () -> sessionExpired.setValue(new Event<>(Boolean.TRUE)));
         sessionManager.addSessionExpiredListener(expiredListener);
 
-        executors.io().execute(() -> {
-            StartDestination resolved = resolver.resolve();
-            executors.main().execute(() -> startDestination.setValue(resolved));
-        });
+        tasks.run(resolver::resolve, startDestination::setValue);
     }
 
     public LiveData<StartDestination> getStartDestination() {
         return startDestination;
     }
 
-    /** Fired once per expiry: the UI must return to the welcome screen. */
+    /**
+     * Fired once per expiry: the UI must return to the welcome screen. The event stays pending
+     * until the activity has a graph to navigate in.
+     */
     public LiveData<Event<Boolean>> getSessionExpired() {
         return sessionExpired;
     }
@@ -53,5 +54,6 @@ public class MainViewModel extends ViewModel {
     @Override
     protected void onCleared() {
         sessionManager.removeSessionExpiredListener(expiredListener);
+        tasks.cancel();
     }
 }

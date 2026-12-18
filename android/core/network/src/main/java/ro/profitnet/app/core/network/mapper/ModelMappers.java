@@ -63,7 +63,7 @@ public final class ModelMappers {
         if (tokens == null || user == null) {
             return null;
         }
-        return new AuthSession(tokens, user, Boolean.TRUE.equals(dto.isNewUser));
+        return new AuthSession(tokens, user);
     }
 
     @Nullable

@@ -188,8 +188,9 @@ public final class TokenRefresher {
         long expiresInSeconds = tokens.expiresInSeconds == null ? 0 : tokens.expiresInSeconds;
         if (!sessionManager.replaceTokens(snapshot, tokens.accessToken, tokens.refreshToken,
                 expiresInSeconds)) {
-            // Signed out while the call was in flight: the new tokens are dropped.
-            logger.info(TAG, "Refresh succeeded after the session ended; result discarded");
+            // Signed out while the call was in flight (the new tokens are dropped), or the new
+            // tokens could not be stored (the session ended; the store logged why).
+            logger.info(TAG, "Refresh succeeded but its result was not kept; no session");
             return new Outcome(Status.NO_SESSION, null, null);
         }
         logger.info(TAG, "Refresh succeeded");

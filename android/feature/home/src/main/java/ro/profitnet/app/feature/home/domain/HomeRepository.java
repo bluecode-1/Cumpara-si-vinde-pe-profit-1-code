@@ -9,6 +9,9 @@ public interface HomeRepository {
     /** @return the display name saved on this device, or {@code null} if none. */
     String getCachedDisplayName();
 
+    /** Saves the display name on this device, if onboarding progress is stored. */
+    void cacheDisplayName(String displayName);
+
     /** Loads the signed-in user from the server. */
     Result<User> getMe();
 

@@ -17,6 +17,7 @@ dependencies {
     implementation project(':core:common')
     implementation project(':core:model')
     implementation project(':core:designsystem')
+    implementation project(':core:navigation')
 
     implementation libs.findLibrary('androidx-core').get()
     implementation libs.findLibrary('androidx-appcompat').get()

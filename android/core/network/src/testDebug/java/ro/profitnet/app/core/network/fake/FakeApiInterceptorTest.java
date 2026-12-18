@@ -13,8 +13,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 import okhttp3.OkHttpClient;
+import retrofit2.Call;
 import retrofit2.Retrofit;
 import retrofit2.converter.gson.GsonConverterFactory;
+import retrofit2.http.GET;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -51,11 +53,21 @@ import ro.profitnet.app.core.security.SessionManager;
 /** The demo-mode rules of spec section 5, exercised through the real Retrofit interfaces. */
 public class FakeApiInterceptorTest {
 
+    /**
+     * {@code GET /me/consents}: in the contract and served by the fake, but not used by the app
+     * yet, so it is declared here rather than on {@link MeApi}.
+     */
+    interface ConsentsReadApi {
+        @GET("me/consents")
+        Call<List<ConsentDto>> listConsents();
+    }
+
     private final AtomicLong now = new AtomicLong(1_700_000_000_000L);
     private SessionManager sessionManager;
     private FakeApiInterceptor fake;
     private AuthApi authApi;
     private MeApi meApi;
+    private ConsentsReadApi consentsApi;
     private CatalogApi catalogApi;
     private ApiCaller apiCaller;
 
@@ -82,6 +94,7 @@ public class FakeApiInterceptorTest {
         Retrofit retrofit = retrofit(client, gson);
         authApi = retrofit.create(AuthApi.class);
         meApi = retrofit.create(MeApi.class);
+        consentsApi = retrofit.create(ConsentsReadApi.class);
         catalogApi = retrofit.create(CatalogApi.class);
         apiCaller = new ApiCaller(new ProblemJsonParser(gson));
     }
@@ -211,7 +224,7 @@ public class FakeApiInterceptorTest {
     @Test
     public void putConsentsKeepsChangesInMemory() {
         signIn();
-        for (ConsentDto consent : apiCaller.execute(meApi.listConsents()).getValue()) {
+        for (ConsentDto consent : apiCaller.execute(consentsApi.listConsents()).getValue()) {
             assertFalse(consent.purpose, consent.granted);
         }
 
@@ -221,7 +234,7 @@ public class FakeApiInterceptorTest {
                 new ConsentUpdateDto("MARKETING", false, "2026-11"))));
         assertTrue(put.isSuccess());
 
-        List<ConsentDto> consents = apiCaller.execute(meApi.listConsents()).getValue();
+        List<ConsentDto> consents = apiCaller.execute(consentsApi.listConsents()).getValue();
         assertEquals(6, consents.size());
         for (ConsentDto consent : consents) {
             boolean expected = "TERMS".equals(consent.purpose) || "PRIVACY".equals(consent.purpose);
@@ -231,7 +244,7 @@ public class FakeApiInterceptorTest {
 
         apiCaller.executeEmpty(meApi.setConsents(
                 Collections.singletonList(new ConsentUpdateDto("LOCATION", true, "2026-11"))));
-        long granted = apiCaller.execute(meApi.listConsents()).getValue().stream()
+        long granted = apiCaller.execute(consentsApi.listConsents()).getValue().stream()
                 .filter(consent -> consent.granted).count();
         assertEquals(3, granted);
     }

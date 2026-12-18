@@ -2,5 +2,6 @@
 <resources xmlns:tools="http://schemas.android.com/tools"
     tools:locale="ro">
     <string name="home_greeting">Bună, %1$s</string>
+    <string name="home_greeting_no_name">Bună!</string>
     <string name="home_placeholder">Ecranul principal este în lucru.</string>
 </resources>

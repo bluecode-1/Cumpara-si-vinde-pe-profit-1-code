@@ -19,9 +19,12 @@ android {
     lint {
         abortOnError true
         checkReleaseBuilds true
-        // Only android-35 is the agreed compile/target SDK for now; newer library and
-        // tool versions are tracked centrally in gradle/libs.versions.toml.
-        disable 'GradleDependency', 'NewerVersionAvailable', 'AndroidGradlePluginVersion', 'OldTargetApi'
+        // Outdated dependencies, plugin and target SDK are reported (as warnings, so they never
+        // break the build); versions live in gradle/libs.versions.toml and Dependabot proposes
+        // updates. NewerVersionAvailable stays off: it queries Maven repositories while lint
+        // runs, which makes lint depend on the network (and on its rate limits) in CI.
+        warning 'GradleDependency', 'AndroidGradlePluginVersion', 'OldTargetApi'
+        disable 'NewerVersionAvailable'
     }
 
     testOptions {

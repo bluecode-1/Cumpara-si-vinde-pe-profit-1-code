@@ -10,6 +10,7 @@ import javax.inject.Inject;
 import dagger.hilt.android.lifecycle.HiltViewModel;
 import ro.profitnet.app.core.common.AppError;
 import ro.profitnet.app.core.common.AppExecutors;
+import ro.profitnet.app.core.common.BackgroundTasks;
 import ro.profitnet.app.core.common.Event;
 import ro.profitnet.app.core.common.Result;
 import ro.profitnet.app.core.designsystem.ErrorMessages;
@@ -24,7 +25,7 @@ public class NameViewModel extends ViewModel {
     static final String DISPLAY_NAME_FIELD = "displayName";
 
     private final SaveDisplayNameUseCase saveDisplayName;
-    private final AppExecutors executors;
+    private final BackgroundTasks tasks;
 
     private final MutableLiveData<NameUiState> state = new MutableLiveData<>(NameUiState.initial());
     private final MutableLiveData<Event<Boolean>> saved = new MutableLiveData<>();
@@ -32,7 +33,7 @@ public class NameViewModel extends ViewModel {
     @Inject
     public NameViewModel(SaveDisplayNameUseCase saveDisplayName, AppExecutors executors) {
         this.saveDisplayName = saveDisplayName;
-        this.executors = executors;
+        this.tasks = new BackgroundTasks(executors);
     }
 
     public LiveData<NameUiState> getState() {
@@ -57,10 +58,7 @@ public class NameViewModel extends ViewModel {
             return;
         }
         state.setValue(new NameUiState(true, null));
-        executors.io().execute(() -> {
-            Result<Void> result = saveDisplayName.execute(nameInput);
-            executors.main().execute(() -> onResult(result));
-        });
+        tasks.run(() -> saveDisplayName.execute(nameInput), this::onResult);
     }
 
     private void onResult(Result<Void> result) {
@@ -83,5 +81,10 @@ public class NameViewModel extends ViewModel {
             return R.string.name_error_length;
         }
         return ErrorMessages.forError(error);
+    }
+
+    @Override
+    protected void onCleared() {
+        tasks.cancel();
     }
 }

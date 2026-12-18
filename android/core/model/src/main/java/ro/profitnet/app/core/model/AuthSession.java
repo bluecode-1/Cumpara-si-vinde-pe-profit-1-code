@@ -2,17 +2,18 @@ package ro.profitnet.app.core.model;
 
 import java.util.Objects;
 
-/** Result of a successful code verification: tokens plus the account. */
+/**
+ * Result of a successful code verification: tokens plus the account. Whether onboarding is still
+ * to be done is read from {@link User#isOnboardingCompleted()}.
+ */
 public final class AuthSession {
 
     private final TokenPair tokens;
     private final User user;
-    private final boolean newUser;
 
-    public AuthSession(TokenPair tokens, User user, boolean newUser) {
+    public AuthSession(TokenPair tokens, User user) {
         this.tokens = Objects.requireNonNull(tokens, "tokens");
         this.user = Objects.requireNonNull(user, "user");
-        this.newUser = newUser;
     }
 
     public TokenPair getTokens() {
@@ -21,9 +22,5 @@ public final class AuthSession {
 
     public User getUser() {
         return user;
-    }
-
-    public boolean isNewUser() {
-        return newUser;
     }
 }

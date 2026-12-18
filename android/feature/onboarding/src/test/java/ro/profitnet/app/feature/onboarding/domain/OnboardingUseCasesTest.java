@@ -109,7 +109,7 @@ public class OnboardingUseCasesTest {
     @Test
     public void verifiedNewUserMovesToConsents() {
         when(authRepository.verifyOtp("c1", "123456")).thenReturn(Result.success(
-                new AuthSession(new TokenPair("a", "r", 900), USER, true)));
+                new AuthSession(new TokenPair("a", "r", 900), USER)));
 
         assertTrue(new VerifyOtpUseCase(authRepository, progress).execute("c1", "123456")
                 .isSuccess());
@@ -122,7 +122,7 @@ public class OnboardingUseCasesTest {
         progress.progress = OnboardingProgress.initial().withPhone("+40712345678")
                 .withStep(OnboardingStep.CODE);
         when(authRepository.verifyOtp("c1", "123456")).thenReturn(Result.success(
-                new AuthSession(new TokenPair("a", "r", 900), USER, true)));
+                new AuthSession(new TokenPair("a", "r", 900), USER)));
 
         new VerifyOtpUseCase(authRepository, progress).execute("c1", "123456");
 
@@ -147,7 +147,7 @@ public class OnboardingUseCasesTest {
         User onboarded = User.builder("user-1").displayName("Ioana").onboardingCompleted(true)
                 .build();
         when(authRepository.verifyOtp("c1", "123456")).thenReturn(Result.success(
-                new AuthSession(new TokenPair("a", "r", 900), onboarded, false)));
+                new AuthSession(new TokenPair("a", "r", 900), onboarded)));
 
         new VerifyOtpUseCase(authRepository, progress).execute("c1", "123456");
 

@@ -24,7 +24,7 @@ Aplicație C2C de vânzare, cumpărare și schimb de obiecte second-hand (Român
 
 | Platformă | Cerințe | Comenzi (din directorul platformei) |
 |---|---|---|
-| [Android](android/) | JDK 17 sau mai nou, Android SDK 35 | `./gradlew installDebug` · verificări: `./gradlew lintDebug test` |
+| [Android](android/) | JDK 17 sau mai nou (JDK 21 pentru testele Robolectric), Android SDK 36 | `./gradlew installDebug` · verificări: `./gradlew lintDebug test` |
 | [Flutter](flutter/README.md) | Flutter 3.50.1 | `flutter pub get` · `flutter run --dart-define=FAKE_API=true` · verificări: `flutter analyze && flutter test` |
 | [iOS](ios/README.md) | Xcode 16, XcodeGen | `xcodegen generate` · se deschide `ProfitNet.xcodeproj` |
 

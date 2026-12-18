@@ -12,6 +12,7 @@ import javax.inject.Inject;
 import dagger.hilt.android.lifecycle.HiltViewModel;
 import ro.profitnet.app.core.common.AppError;
 import ro.profitnet.app.core.common.AppExecutors;
+import ro.profitnet.app.core.common.BackgroundTasks;
 import ro.profitnet.app.core.common.Clock;
 import ro.profitnet.app.core.common.Event;
 import ro.profitnet.app.core.common.Result;
@@ -37,7 +38,7 @@ public class PhoneViewModel extends ViewModel {
     private static final long SECOND_MILLIS = 1000L;
 
     private final RequestOtpUseCase requestOtp;
-    private final AppExecutors executors;
+    private final BackgroundTasks tasks;
     private final Countdown countdown;
     private final Clock clock;
     private final SavedStateHandle savedStateHandle;
@@ -52,7 +53,7 @@ public class PhoneViewModel extends ViewModel {
             GetOnboardingProgressUseCase getProgress, AppExecutors executors,
             Countdown countdown, Clock clock, SavedStateHandle savedStateHandle) {
         this.requestOtp = requestOtp;
-        this.executors = executors;
+        this.tasks = new BackgroundTasks(executors);
         this.countdown = countdown;
         this.clock = clock;
         this.savedStateHandle = savedStateHandle;
@@ -61,12 +62,12 @@ public class PhoneViewModel extends ViewModel {
             startCountdown(deadline);
         }
         // Offer the number entered in an earlier, interrupted attempt.
-        executors.io().execute(() -> {
-            String national = PhoneFormatter.nationalPart(getProgress.execute().getPhone());
-            if (national != null) {
-                executors.main().execute(() -> prefill.setValue(new Event<>(national)));
-            }
-        });
+        tasks.run(() -> PhoneFormatter.nationalPart(getProgress.execute().getPhone()),
+                national -> {
+                    if (national != null) {
+                        prefill.setValue(new Event<>(national));
+                    }
+                });
     }
 
     public LiveData<PhoneUiState> getState() {
@@ -97,10 +98,7 @@ public class PhoneViewModel extends ViewModel {
             return;
         }
         state.setValue(new PhoneUiState(true, null));
-        executors.io().execute(() -> {
-            Result<OtpRequest> result = requestOtp.execute(phoneInput);
-            executors.main().execute(() -> onResult(result));
-        });
+        tasks.run(() -> requestOtp.execute(phoneInput), this::onResult);
     }
 
     private void onResult(Result<OtpRequest> result) {
@@ -147,5 +145,6 @@ public class PhoneViewModel extends ViewModel {
     @Override
     protected void onCleared() {
         countdown.cancel();
+        tasks.cancel();
     }
 }

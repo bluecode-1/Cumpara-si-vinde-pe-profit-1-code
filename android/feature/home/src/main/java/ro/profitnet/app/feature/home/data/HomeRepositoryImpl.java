@@ -4,6 +4,7 @@ import javax.inject.Inject;
 
 import ro.profitnet.app.core.common.AppError;
 import ro.profitnet.app.core.common.Result;
+import ro.profitnet.app.core.common.diagnostics.AppLogger;
 import ro.profitnet.app.core.database.onboarding.OnboardingProgressDao;
 import ro.profitnet.app.core.database.onboarding.OnboardingProgressEntity;
 import ro.profitnet.app.core.model.User;
@@ -17,26 +18,49 @@ import ro.profitnet.app.feature.home.domain.HomeRepository;
 
 public final class HomeRepositoryImpl implements HomeRepository {
 
+    private static final String TAG = "HomeRepository";
+
     private final AuthApi authApi;
     private final MeApi meApi;
     private final ApiCaller apiCaller;
     private final SessionManager sessionManager;
     private final OnboardingProgressDao progressDao;
+    private final AppLogger logger;
 
     @Inject
     public HomeRepositoryImpl(AuthApi authApi, MeApi meApi, ApiCaller apiCaller,
-            SessionManager sessionManager, OnboardingProgressDao progressDao) {
+            SessionManager sessionManager, OnboardingProgressDao progressDao, AppLogger logger) {
         this.authApi = authApi;
         this.meApi = meApi;
         this.apiCaller = apiCaller;
         this.sessionManager = sessionManager;
         this.progressDao = progressDao;
+        this.logger = logger;
     }
 
     @Override
     public String getCachedDisplayName() {
-        OnboardingProgressEntity entity = progressDao.get();
-        return entity == null ? null : entity.displayName;
+        try {
+            OnboardingProgressEntity entity = progressDao.get();
+            return entity == null ? null : entity.displayName;
+        } catch (RuntimeException e) {
+            logger.error(TAG, "The saved display name could not be read", e);
+            return null;
+        }
+    }
+
+    @Override
+    public void cacheDisplayName(String displayName) {
+        try {
+            OnboardingProgressEntity entity = progressDao.get();
+            if (entity != null) {
+                progressDao.upsert(new OnboardingProgressEntity(entity.id, entity.step,
+                        entity.phone, displayName, entity.updatedAtMillis));
+            }
+        } catch (RuntimeException e) {
+            // Only a cache: the greeting already shows the name.
+            logger.error(TAG, "The display name could not be saved", e);
+        }
     }
 
     @Override
@@ -57,6 +81,11 @@ public final class HomeRepositoryImpl implements HomeRepository {
         // Best effort: being offline must not keep the user signed in on this device.
         apiCaller.executeEmpty(authApi.logout());
         sessionManager.clear();
-        progressDao.clear();
+        try {
+            progressDao.clear();
+        } catch (RuntimeException e) {
+            // The session is gone; stale progress is deleted after 24 hours at the latest.
+            logger.error(TAG, "The onboarding progress could not be cleared", e);
+        }
     }
 }

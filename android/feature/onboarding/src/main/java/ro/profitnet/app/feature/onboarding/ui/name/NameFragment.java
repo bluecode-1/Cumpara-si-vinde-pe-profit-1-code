@@ -15,6 +15,8 @@ import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.fragment.NavHostFragment;
 
 import dagger.hilt.android.AndroidEntryPoint;
+import ro.profitnet.app.core.navigation.SafeNavigation;
+import ro.profitnet.app.feature.onboarding.R;
 import ro.profitnet.app.feature.onboarding.databinding.FragmentNameBinding;
 import ro.profitnet.app.feature.onboarding.ui.SimpleTextWatcher;
 
@@ -52,8 +54,8 @@ public class NameFragment extends Fragment {
         viewModel.getState().observe(getViewLifecycleOwner(), this::render);
         viewModel.getSaved().observe(getViewLifecycleOwner(), event -> {
             if (event.getContentIfNotHandled() != null) {
-                NavHostFragment.findNavController(this)
-                        .navigate(NameFragmentDirections.actionNameToLocation());
+                SafeNavigation.navigate(NavHostFragment.findNavController(this),
+                        R.id.nameFragment, NameFragmentDirections.actionNameToLocation());
             }
         });
     }

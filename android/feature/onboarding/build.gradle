@@ -2,6 +2,7 @@ import ro.profitnet.buildlogic.BuildSettings
 
 plugins {
     id 'profitnet.android-feature'
+    id 'profitnet.robolectric'
 }
 
 // Legal documents the user consents to, and the policy version sent with every consent.
@@ -27,8 +28,21 @@ android {
     }
 }
 
+// The repository tests answer through MockWebServer with the shared fixtures in
+// <repo>/api/fixtures, read in place.
+def apiFixtures = rootProject.layout.projectDirectory.dir('../api/fixtures')
+
+tasks.withType(Test).configureEach {
+    inputs.dir(apiFixtures).withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty 'profitnet.fixturesDir', apiFixtures.asFile.absolutePath
+}
+
 dependencies {
     implementation project(':core:network')
     implementation project(':core:security')
     implementation project(':core:database')
+
+    testImplementation libs.okhttp.mockwebserver
+    testImplementation libs.retrofit.gson
+    testImplementation libs.gson
 }

@@ -15,7 +15,10 @@ import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.fragment.NavHostFragment;
 
 import dagger.hilt.android.AndroidEntryPoint;
+import ro.profitnet.app.core.navigation.SafeNavigation;
+import ro.profitnet.app.feature.onboarding.R;
 import ro.profitnet.app.feature.onboarding.databinding.FragmentPhoneBinding;
+import ro.profitnet.app.feature.onboarding.ui.SecureScreen;
 import ro.profitnet.app.feature.onboarding.ui.SimpleTextWatcher;
 
 /** Step 2: phone number with the fixed +40 prefix; requests the SMS code. */
@@ -36,6 +39,8 @@ public class PhoneFragment extends Fragment {
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         ViewCompat.setAccessibilityHeading(binding.title, true);
+        // The phone number and the code stay out of screenshots and the recent-apps preview.
+        SecureScreen.applyTo(this);
         viewModel = new ViewModelProvider(this).get(PhoneViewModel.class);
 
         binding.phoneInput.addTextChangedListener(
@@ -61,7 +66,8 @@ public class PhoneFragment extends Fragment {
         viewModel.getCodeSent().observe(getViewLifecycleOwner(), event -> {
             CodeSent codeSent = event.getContentIfNotHandled();
             if (codeSent != null) {
-                NavHostFragment.findNavController(this).navigate(
+                SafeNavigation.navigate(NavHostFragment.findNavController(this),
+                        R.id.phoneFragment,
                         PhoneFragmentDirections.actionPhoneToCode(codeSent.getPhone(),
                                 codeSent.getChallengeId(), codeSent.getRetryAfterSeconds()));
             }

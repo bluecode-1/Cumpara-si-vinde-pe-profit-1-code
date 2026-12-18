@@ -1,13 +1,16 @@
 package ro.profitnet.app.feature.home.domain;
 
+import androidx.annotation.Nullable;
+
 import javax.inject.Inject;
 
 import ro.profitnet.app.core.common.Result;
 import ro.profitnet.app.core.model.User;
 
 /**
- * Name for the greeting: the one saved on this device during onboarding, otherwise the one on
- * the server. Empty if neither is available (e.g. offline right after signing in).
+ * Name for the greeting: the one saved on this device is shown at once, then the one on the
+ * server replaces it once loaded (and is saved for the next time). Blocking; call it off the
+ * main thread.
  */
 public class GetDisplayNameUseCase {
 
@@ -18,12 +21,33 @@ public class GetDisplayNameUseCase {
         this.repository = repository;
     }
 
-    public String execute() {
-        String cached = repository.getCachedDisplayName();
-        if (cached != null && !cached.trim().isEmpty()) {
-            return cached;
-        }
+    /** The name saved on this device; empty if there is none. */
+    public String cached() {
+        return trimmedOrEmpty(repository.getCachedDisplayName());
+    }
+
+    /**
+     * The name on the server, saved on this device when it differs from the saved one.
+     *
+     * @return {@code null} if the server could not be reached or has no name.
+     */
+    @Nullable
+    public String fromServer() {
         Result<User> me = repository.getMe();
-        return me.isSuccess() ? me.getValue().getDisplayName() : "";
+        if (me.isFailure()) {
+            return null;
+        }
+        String name = trimmedOrEmpty(me.getValue().getDisplayName());
+        if (name.isEmpty()) {
+            return null;
+        }
+        if (!name.equals(cached())) {
+            repository.cacheDisplayName(name);
+        }
+        return name;
+    }
+
+    private static String trimmedOrEmpty(@Nullable String name) {
+        return name == null ? "" : name.trim();
     }
 }

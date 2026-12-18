@@ -15,6 +15,7 @@ import ro.profitnet.app.core.network.dto.OtpVerifyRequestDto;
 import ro.profitnet.app.core.network.mapper.ModelMappers;
 import ro.profitnet.app.core.security.SessionManager;
 import ro.profitnet.app.feature.onboarding.domain.AuthRepository;
+import ro.profitnet.app.feature.onboarding.domain.OnboardingErrors;
 
 public final class AuthRepositoryImpl implements AuthRepository {
 
@@ -55,8 +56,13 @@ public final class AuthRepositoryImpl implements AuthRepository {
         if (session == null) {
             return Result.failure(AppError.unknown(AppError.NO_HTTP_STATUS));
         }
-        sessionManager.saveTokens(session.getTokens().getAccessToken(),
-                session.getTokens().getRefreshToken(), session.getTokens().getExpiresInSeconds());
+        if (!sessionManager.saveTokens(session.getTokens().getAccessToken(),
+                session.getTokens().getRefreshToken(),
+                session.getTokens().getExpiresInSeconds())) {
+            // Already logged by the token store. Shown as the generic error: carrying on with a
+            // session that is lost at the next restart would be worse.
+            return Result.failure(AppError.local(OnboardingErrors.SESSION_NOT_SAVED));
+        }
         return Result.success(session);
     }
 }

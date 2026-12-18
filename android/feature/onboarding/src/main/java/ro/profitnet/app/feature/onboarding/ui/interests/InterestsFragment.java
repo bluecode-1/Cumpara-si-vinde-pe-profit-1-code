@@ -18,10 +18,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 import dagger.hilt.android.AndroidEntryPoint;
+import ro.profitnet.app.core.common.navigation.DeepLinks;
 import ro.profitnet.app.core.model.Category;
+import ro.profitnet.app.core.navigation.SafeNavigation;
 import ro.profitnet.app.feature.onboarding.R;
 import ro.profitnet.app.feature.onboarding.databinding.FragmentInterestsBinding;
-import ro.profitnet.app.feature.onboarding.ui.OnboardingNavigation;
 
 /** Step 7: optional interests (top-level categories, multi-select) with "Skip". */
 @AndroidEntryPoint
@@ -53,7 +54,8 @@ public class InterestsFragment extends Fragment {
         viewModel.getState().observe(getViewLifecycleOwner(), this::render);
         viewModel.getCompleted().observe(getViewLifecycleOwner(), event -> {
             if (event.getContentIfNotHandled() != null) {
-                OnboardingNavigation.navigateToHome(NavHostFragment.findNavController(this));
+                SafeNavigation.navigateClearingBackStack(
+                        NavHostFragment.findNavController(this), DeepLinks.HOME);
             }
         });
     }
@@ -85,6 +87,9 @@ public class InterestsFragment extends Fragment {
                 Chip chip = (Chip) inflater.inflate(
                         R.layout.item_interest_chip, binding.categoryChips, false);
                 chip.setId(View.generateViewId());
+                // The selection lives in the view model (saved state); generated ids would not
+                // match after process death anyway.
+                chip.setSaveEnabled(false);
                 chip.setText(category.getName());
                 chip.setTag(category.getId());
                 chip.setOnCheckedChangeListener((button, checked) ->
@@ -96,7 +101,10 @@ public class InterestsFragment extends Fragment {
         }
         for (int i = 0; i < binding.categoryChips.getChildCount(); i++) {
             Chip chip = (Chip) binding.categoryChips.getChildAt(i);
-            chip.setChecked(state.getSelectedIds().contains((String) chip.getTag()));
+            boolean checked = state.getSelectedIds().contains((String) chip.getTag());
+            if (chip.isChecked() != checked) {
+                chip.setChecked(checked);
+            }
             chip.setEnabled(!state.isSaving());
         }
     }

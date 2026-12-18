@@ -29,6 +29,8 @@ public final class ExecutorsModule {
     static AppExecutors provideAppExecutors(@ApplicationContext Context context) {
         return new AppExecutors(
                 Executors.newFixedThreadPool(IO_THREADS),
-                ContextCompat.getMainExecutor(context));
+                ContextCompat.getMainExecutor(context),
+                // One location request at a time, never on an io thread.
+                Executors.newSingleThreadExecutor());
     }
 }

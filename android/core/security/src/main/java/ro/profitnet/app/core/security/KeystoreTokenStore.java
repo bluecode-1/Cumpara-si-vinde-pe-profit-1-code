@@ -37,8 +37,11 @@ import ro.profitnet.app.core.common.diagnostics.AppLogger;
  *
  * <p>The deprecated androidx.security:security-crypto library is deliberately not used.
  *
- * <p>If a value cannot be decrypted (key invalidated, restored data from another device) the
- * session is treated as absent and wiped, which sends the user back to sign-in.
+ * <p>If a value cannot be decrypted (key invalidated, restored data from another device, or a
+ * Keystore that fails with an unchecked {@code ProviderException} on some devices) the session
+ * is treated as absent: the stored value and the key are deleted, which sends the user back to
+ * sign-in. If a session cannot be encrypted or written, nothing is kept, not even in memory, and
+ * {@link #save} reports the failure to the caller.
  *
  * <p>Writes use {@code commit()} on purpose: a rotated refresh token must be on disk before the
  * caller continues, otherwise a crash could leave the device with a token the server has
@@ -65,8 +68,16 @@ public final class KeystoreTokenStore implements TokenStore {
     private static final String JSON_REFRESH = "refreshToken";
     private static final String JSON_EXPIRES_AT = "expiresAtMillis";
 
+    /** The Keystore key; replaced in tests. */
+    interface SessionKey {
+        SecretKey getOrCreate() throws GeneralSecurityException;
+
+        void delete() throws GeneralSecurityException;
+    }
+
     private final SharedPreferences prefs;
     private final AppLogger logger;
+    private final SessionKey key;
     private final Object lock = new Object();
 
     // Decrypted copy kept in memory so that the interceptor does not hit the Keystore on
@@ -80,9 +91,14 @@ public final class KeystoreTokenStore implements TokenStore {
     }
 
     public KeystoreTokenStore(Context context, AppLogger logger) {
+        this(context, logger, new AndroidKeystoreKey());
+    }
+
+    KeystoreTokenStore(Context context, AppLogger logger, SessionKey key) {
         this.prefs = context.getApplicationContext()
                 .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         this.logger = logger;
+        this.key = key;
     }
 
     @Nullable
@@ -95,31 +111,37 @@ public final class KeystoreTokenStore implements TokenStore {
     }
 
     @Override
-    public void save(StoredSession newSession) {
+    public boolean save(StoredSession newSession) {
         if (newSession == null) {
             throw new IllegalArgumentException("Session must not be null");
         }
         synchronized (lock) {
+            String encrypted;
             try {
-                String encrypted = encrypt(PREF_SESSION, serialize(newSession));
-                // One value, one commit(): the pair is replaced atomically and is on disk
-                // before the caller carries on.
-                boolean written = prefs.edit()
-                        .putString(PREF_SESSION, encrypted)
-                        .remove(PREF_LEGACY_ACCESS)
-                        .remove(PREF_LEGACY_REFRESH)
-                        .commit();
-                if (!written) {
-                    logger.error(TAG, "The session could not be written to disk", null);
-                }
-            } catch (GeneralSecurityException | JSONException e) {
-                // The Keystore is unusable: keep the session in memory only for this process
-                // rather than writing the tokens unencrypted.
-                logger.error(TAG, "The session could not be encrypted; kept in memory only", e);
-                prefs.edit().clear().commit();
+                encrypted = encrypt(PREF_SESSION, serialize(newSession));
+            } catch (GeneralSecurityException | JSONException | RuntimeException e) {
+                // The Keystore is unusable. The tokens are never written unencrypted, and not
+                // kept in memory either: the caller is told and the user signs in again.
+                logger.error(TAG, "The session could not be encrypted; nothing was kept", e);
+                wipe(true);
+                return false;
+            }
+            // One value, one commit(): the pair is replaced atomically and is on disk before
+            // the caller carries on.
+            boolean written = prefs.edit()
+                    .putString(PREF_SESSION, encrypted)
+                    .remove(PREF_LEGACY_ACCESS)
+                    .remove(PREF_LEGACY_REFRESH)
+                    .commit();
+            if (!written) {
+                logger.error(TAG, "The session could not be written to disk; nothing was kept",
+                        null);
+                wipe(false);
+                return false;
             }
             session = newSession;
             loaded = true;
+            return true;
         }
     }
 
@@ -143,12 +165,30 @@ public final class KeystoreTokenStore implements TokenStore {
             } else {
                 session = migrateLegacy();
             }
-        } catch (GeneralSecurityException | IllegalArgumentException | JSONException e) {
+        } catch (GeneralSecurityException | JSONException | RuntimeException e) {
+            // RuntimeException: a malformed value (IllegalArgumentException) or a failing
+            // Keystore (ProviderException, IllegalStateException).
             logger.error(TAG, "The stored session could not be read; signing out", e);
-            session = null;
-            prefs.edit().clear().commit();
+            wipe(true);
         }
         loaded = true;
+    }
+
+    /**
+     * Forgets the session: the stored values and, if the key itself may be at fault, the key
+     * (a new one is generated for the next sign-in). Must be called with {@link #lock} held.
+     */
+    private void wipe(boolean deleteKey) {
+        session = null;
+        loaded = true;
+        prefs.edit().clear().commit();
+        if (deleteKey) {
+            try {
+                key.delete();
+            } catch (GeneralSecurityException | RuntimeException e) {
+                logger.error(TAG, "The session key could not be deleted", e);
+            }
+        }
     }
 
     /** Reads the two-value format of earlier versions and rewrites it as one value. */
@@ -197,7 +237,7 @@ public final class KeystoreTokenStore implements TokenStore {
     String encrypt(String name, String plainText) throws GeneralSecurityException {
         Cipher cipher = Cipher.getInstance(TRANSFORMATION);
         // The Keystore generates a fresh random IV for every encryption.
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey());
+        cipher.init(Cipher.ENCRYPT_MODE, key.getOrCreate());
         cipher.updateAAD(name.getBytes(StandardCharsets.UTF_8));
         byte[] iv = cipher.getIV();
         byte[] cipherText = cipher.doFinal(plainText.getBytes(StandardCharsets.UTF_8));
@@ -218,32 +258,49 @@ public final class KeystoreTokenStore implements TokenStore {
             throw new GeneralSecurityException("Stored value is malformed");
         }
         Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(),
+        cipher.init(Cipher.DECRYPT_MODE, key.getOrCreate(),
                 new GCMParameterSpec(GCM_TAG_BITS, data, 1, ivLength));
         cipher.updateAAD(name.getBytes(StandardCharsets.UTF_8));
         byte[] plain = cipher.doFinal(data, 1 + ivLength, data.length - 1 - ivLength);
         return new String(plain, StandardCharsets.UTF_8);
     }
 
-    private SecretKey getOrCreateKey() throws GeneralSecurityException {
-        try {
-            KeyStore keyStore = KeyStore.getInstance(ANDROID_KEYSTORE);
-            keyStore.load(null);
-            java.security.Key existing = keyStore.getKey(KEY_ALIAS, null);
+    /** AES-256/GCM key in the Android Keystore; the key material never leaves it. */
+    static final class AndroidKeystoreKey implements SessionKey {
+
+        @Override
+        public SecretKey getOrCreate() throws GeneralSecurityException {
+            java.security.Key existing = keyStore().getKey(KEY_ALIAS, null);
             if (existing instanceof SecretKey) {
                 return (SecretKey) existing;
             }
-        } catch (java.io.IOException e) {
-            throw new GeneralSecurityException(e);
+            KeyGenerator generator =
+                    KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE);
+            generator.init(new KeyGenParameterSpec.Builder(KEY_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(KEY_SIZE_BITS)
+                    .build());
+            return generator.generateKey();
         }
-        KeyGenerator generator =
-                KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE);
-        generator.init(new KeyGenParameterSpec.Builder(KEY_ALIAS,
-                KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(KEY_SIZE_BITS)
-                .build());
-        return generator.generateKey();
+
+        @Override
+        public void delete() throws GeneralSecurityException {
+            KeyStore keyStore = keyStore();
+            if (keyStore.containsAlias(KEY_ALIAS)) {
+                keyStore.deleteEntry(KEY_ALIAS);
+            }
+        }
+
+        private static KeyStore keyStore() throws GeneralSecurityException {
+            try {
+                KeyStore keyStore = KeyStore.getInstance(ANDROID_KEYSTORE);
+                keyStore.load(null);
+                return keyStore;
+            } catch (java.io.IOException e) {
+                throw new GeneralSecurityException(e);
+            }
+        }
     }
 }

@@ -13,6 +13,8 @@ import org.gradle.api.provider.ProviderFactory
  * profitnet.apiBaseUrl            https URL of the API, ending in "/"
  * profitnet.certificatePins       comma-separated sha256/&lt;base64&gt; SPKI pins (primary and backup)
  * profitnet.allowUnpinnedRelease  true: skip the release check (CI compile verification only)
+ * profitnet.fakeApi               debug builds only: true (default) answers every request with
+ *                                 the fake API; false talks to profitnet.apiBaseUrl
  * profitnet.termsUrl              https URL of the Terms and conditions
  * profitnet.privacyUrl            https URL of the Privacy policy
  * profitnet.policyVersion         version of the policy the consents refer to
@@ -49,6 +51,20 @@ final class BuildSettings {
         return providers.gradleProperty('profitnet.allowUnpinnedRelease')
                 .map { it.trim().equalsIgnoreCase('true') }
                 .orElse(false)
+    }
+
+    /** Debug builds only; release builds never contain the fake API. */
+    static Provider<Boolean> fakeApi(ProviderFactory providers) {
+        return providers.gradleProperty('profitnet.fakeApi')
+                .map { value ->
+                    String normalized = value.trim().toLowerCase(Locale.ROOT)
+                    if (normalized != 'true' && normalized != 'false') {
+                        throw new GradleException(
+                                "profitnet.fakeApi must be true or false: ${value}")
+                    }
+                    normalized == 'true'
+                }
+                .orElse(true)
     }
 
     static Provider<String> termsUrl(ProviderFactory providers) {

@@ -21,7 +21,8 @@ android {
 
     buildTypes {
         debug {
-            // Demo mode: the fake API from core:network (src/debug) answers every request.
+            // Demo mode by default: the fake API from core:network (src/debug) answers every
+            // request. -Pprofitnet.fakeApi=false uses profitnet.apiBaseUrl instead (README.md).
         }
         release {
             minifyEnabled true
@@ -45,6 +46,7 @@ dependencies {
     implementation project(':core:security')
     implementation project(':core:database')
     implementation project(':core:designsystem')
+    implementation project(':core:navigation')
     implementation project(':feature:onboarding')
     implementation project(':feature:home')
 

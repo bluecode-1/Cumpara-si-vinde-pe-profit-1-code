@@ -108,10 +108,16 @@ public final class SessionManager {
      *
      * @param expiresInSeconds lifetime of the access token as reported by the server; 0 or less
      *                         when unknown.
+     * @return {@code false} if the session could not be stored; there is no session then.
      */
-    public void saveTokens(String accessToken, String refreshToken, long expiresInSeconds) {
+    public boolean saveTokens(String accessToken, String refreshToken, long expiresInSeconds) {
         synchronized (lock) {
-            tokenStore.save(newSession(accessToken, refreshToken, expiresInSeconds));
+            if (tokenStore.save(newSession(accessToken, refreshToken, expiresInSeconds))) {
+                return true;
+            }
+            // Nothing is stored any more: whatever session there was has ended.
+            generation++;
+            return false;
         }
     }
 
@@ -120,7 +126,8 @@ public final class SessionManager {
      * was taken.
      *
      * @return {@code true} if the tokens were stored; {@code false} if they were discarded
-     *         because the user signed out (or the session expired) in the meantime.
+     *         because the user signed out (or the session expired) in the meantime, or if they
+     *         could not be stored, which ends the session (expiry listeners are told).
      */
     public boolean replaceTokens(Snapshot startedFrom, String accessToken, String refreshToken,
             long expiresInSeconds) {
@@ -128,9 +135,15 @@ public final class SessionManager {
             if (startedFrom.generation != generation) {
                 return false;
             }
-            tokenStore.save(newSession(accessToken, refreshToken, expiresInSeconds));
-            return true;
+            if (tokenStore.save(newSession(accessToken, refreshToken, expiresInSeconds))) {
+                return true;
+            }
+            // The rotated tokens could not be stored and the old ones are no longer valid:
+            // the session is over, as if the server had rejected it.
+            generation++;
         }
+        notifyExpired();
+        return false;
     }
 
     /** Deliberate sign-out: clears the tokens without notifying expiry listeners. */

@@ -9,6 +9,7 @@ import javax.inject.Inject;
 
 import dagger.hilt.android.lifecycle.HiltViewModel;
 import ro.profitnet.app.core.common.AppExecutors;
+import ro.profitnet.app.core.common.BackgroundTasks;
 import ro.profitnet.app.core.common.Event;
 import ro.profitnet.app.feature.home.domain.GetDisplayNameUseCase;
 import ro.profitnet.app.feature.home.domain.LogoutUseCase;
@@ -17,7 +18,7 @@ import ro.profitnet.app.feature.home.domain.LogoutUseCase;
 public class HomeViewModel extends ViewModel {
 
     private final LogoutUseCase logout;
-    private final AppExecutors executors;
+    private final BackgroundTasks tasks;
 
     private final MutableLiveData<HomeUiState> state = new MutableLiveData<>(HomeUiState.initial());
     private final MutableLiveData<Event<Boolean>> loggedOut = new MutableLiveData<>();
@@ -26,11 +27,15 @@ public class HomeViewModel extends ViewModel {
     public HomeViewModel(GetDisplayNameUseCase getDisplayName, LogoutUseCase logout,
             AppExecutors executors) {
         this.logout = logout;
-        this.executors = executors;
-        executors.io().execute(() -> {
-            String name = getDisplayName.execute();
-            executors.main().execute(
-                    () -> state.setValue(new HomeUiState(name, current().isLoggingOut())));
+        this.tasks = new BackgroundTasks(executors);
+        // The saved name at once, then the server's, which wins once it is loaded.
+        tasks.run(getDisplayName::cached, cached -> {
+            showName(cached);
+            tasks.run(getDisplayName::fromServer, fromServer -> {
+                if (fromServer != null) {
+                    showName(fromServer);
+                }
+            });
         });
     }
 
@@ -49,18 +54,30 @@ public class HomeViewModel extends ViewModel {
             return;
         }
         state.setValue(new HomeUiState(current.getDisplayName(), true));
-        executors.io().execute(() -> {
+        tasks.run(() -> {
             logout.execute();
-            executors.main().execute(() -> {
-                state.setValue(new HomeUiState(current().getDisplayName(), false));
-                loggedOut.setValue(new Event<>(Boolean.TRUE));
-            });
+            return Boolean.TRUE;
+        }, done -> {
+            state.setValue(new HomeUiState(current().getDisplayName(), false));
+            loggedOut.setValue(new Event<>(Boolean.TRUE));
         });
+    }
+
+    private void showName(String name) {
+        HomeUiState current = current();
+        if (!current.getDisplayName().equals(name)) {
+            state.setValue(new HomeUiState(name, current.isLoggingOut()));
+        }
     }
 
     @NonNull
     private HomeUiState current() {
         HomeUiState value = state.getValue();
         return value == null ? HomeUiState.initial() : value;
+    }
+
+    @Override
+    protected void onCleared() {
+        tasks.cancel();
     }
 }

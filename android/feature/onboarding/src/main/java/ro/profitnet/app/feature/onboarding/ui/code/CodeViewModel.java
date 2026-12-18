@@ -14,6 +14,7 @@ import javax.inject.Inject;
 import dagger.hilt.android.lifecycle.HiltViewModel;
 import ro.profitnet.app.core.common.AppError;
 import ro.profitnet.app.core.common.AppExecutors;
+import ro.profitnet.app.core.common.BackgroundTasks;
 import ro.profitnet.app.core.common.Clock;
 import ro.profitnet.app.core.common.Event;
 import ro.profitnet.app.core.common.Result;
@@ -51,7 +52,7 @@ public class CodeViewModel extends ViewModel {
     private final VerifyOtpUseCase verifyOtp;
     private final RequestOtpUseCase requestOtp;
     private final Countdown countdown;
-    private final AppExecutors executors;
+    private final BackgroundTasks tasks;
     private final Clock clock;
     private final SavedStateHandle savedStateHandle;
 
@@ -73,7 +74,7 @@ public class CodeViewModel extends ViewModel {
         this.verifyOtp = verifyOtp;
         this.requestOtp = requestOtp;
         this.countdown = countdown;
-        this.executors = executors;
+        this.tasks = new BackgroundTasks(executors);
         this.clock = clock;
         this.savedStateHandle = savedStateHandle;
 
@@ -158,10 +159,7 @@ public class CodeViewModel extends ViewModel {
             return;
         }
         state.setValue(current.withResending(true).withErrorMessage(null));
-        executors.io().execute(() -> {
-            Result<OtpRequest> result = requestOtp.execute(phone);
-            executors.main().execute(() -> onResendResult(result));
-        });
+        tasks.run(() -> requestOtp.execute(phone), this::onResendResult);
     }
 
     private void verify(String code) {
@@ -170,10 +168,7 @@ public class CodeViewModel extends ViewModel {
         }
         state.setValue(current().withVerifying(true).withErrorMessage(null));
         final String challenge = challengeId;
-        executors.io().execute(() -> {
-            Result<AuthSession> result = verifyOtp.execute(challenge, code);
-            executors.main().execute(() -> onVerifyResult(result));
-        });
+        tasks.run(() -> verifyOtp.execute(challenge, code), this::onVerifyResult);
     }
 
     private void onVerifyResult(Result<AuthSession> result) {
@@ -258,5 +253,6 @@ public class CodeViewModel extends ViewModel {
     @Override
     protected void onCleared() {
         countdown.cancel();
+        tasks.cancel();
     }
 }

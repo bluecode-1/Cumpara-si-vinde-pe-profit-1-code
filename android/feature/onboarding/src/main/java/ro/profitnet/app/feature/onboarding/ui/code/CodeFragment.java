@@ -16,10 +16,12 @@ import androidx.navigation.NavController;
 import androidx.navigation.fragment.NavHostFragment;
 
 import dagger.hilt.android.AndroidEntryPoint;
+import ro.profitnet.app.core.common.navigation.DeepLinks;
+import ro.profitnet.app.core.navigation.SafeNavigation;
 import ro.profitnet.app.feature.onboarding.R;
 import ro.profitnet.app.feature.onboarding.databinding.FragmentCodeBinding;
-import ro.profitnet.app.feature.onboarding.ui.OnboardingNavigation;
 import ro.profitnet.app.feature.onboarding.ui.PhoneFormatter;
+import ro.profitnet.app.feature.onboarding.ui.SecureScreen;
 import ro.profitnet.app.feature.onboarding.ui.SimpleTextWatcher;
 
 /**
@@ -44,6 +46,8 @@ public class CodeFragment extends Fragment {
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         ViewCompat.setAccessibilityHeading(binding.title, true);
+        // The phone number and the code stay out of screenshots and the recent-apps preview.
+        SecureScreen.applyTo(this);
         viewModel = new ViewModelProvider(this).get(CodeViewModel.class);
 
         binding.continueButton.setOnClickListener(v -> viewModel.onContinue());
@@ -69,9 +73,10 @@ public class CodeFragment extends Fragment {
             }
             NavController navController = NavHostFragment.findNavController(this);
             if (destination == CodeDestination.HOME) {
-                OnboardingNavigation.navigateToHome(navController);
+                SafeNavigation.navigateClearingBackStack(navController, DeepLinks.HOME);
             } else {
-                navController.navigate(CodeFragmentDirections.actionCodeToConsents());
+                SafeNavigation.navigate(navController, R.id.codeFragment,
+                        CodeFragmentDirections.actionCodeToConsents());
             }
         });
     }

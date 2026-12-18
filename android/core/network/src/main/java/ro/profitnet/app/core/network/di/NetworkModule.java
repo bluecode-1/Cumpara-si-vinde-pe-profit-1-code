@@ -1,7 +1,10 @@
 package ro.profitnet.app.core.network.di;
 
+import android.content.Context;
+
 import com.google.gson.Gson;
 
+import java.io.File;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
@@ -10,7 +13,9 @@ import javax.inject.Singleton;
 import dagger.Module;
 import dagger.Provides;
 import dagger.hilt.InstallIn;
+import dagger.hilt.android.qualifiers.ApplicationContext;
 import dagger.hilt.components.SingletonComponent;
+import okhttp3.Cache;
 import okhttp3.CertificatePinner;
 import okhttp3.Interceptor;
 import okhttp3.OkHttpClient;
@@ -38,6 +43,8 @@ public final class NetworkModule {
 
     private static final long CONNECT_TIMEOUT_SECONDS = 15;
     private static final long READ_WRITE_TIMEOUT_SECONDS = 30;
+    private static final long HTTP_CACHE_BYTES = 10L * 1024 * 1024;
+    private static final String HTTP_CACHE_DIR = "http";
 
     private NetworkModule() {
     }
@@ -99,12 +106,29 @@ public final class NetworkModule {
         return new TokenRefresher(sessionManager, refreshApi, problemJsonParser, clock, logger);
     }
 
-    /** Main client: shares the pool of the base client and adds authentication. */
+    /**
+     * HTTP cache of the main client (10 MB in the app's private cache directory), so that
+     * responses the server marks cacheable, such as {@code GET /categories} with its ETag, are
+     * revalidated instead of downloaded again. What is stored, and for how long, is decided by
+     * the server's {@code Cache-Control}, {@code ETag} and {@code Vary} headers; nothing is forced.
+     * The contract marks no authenticated endpoint cacheable, and an entry without freshness
+     * information is only reused after the server revalidated it for the current token.
+     */
     @Provides
     @Singleton
-    static OkHttpClient provideOkHttpClient(@RefreshClient OkHttpClient baseClient,
+    static Cache provideHttpCache(@ApplicationContext Context context) {
+        return new Cache(new File(context.getCacheDir(), HTTP_CACHE_DIR), HTTP_CACHE_BYTES);
+    }
+
+    /**
+     * Main client: shares the pool of the base client and adds authentication and the HTTP
+     * cache. The refresh client keeps no cache: a refresh is a POST and is never stored.
+     */
+    @Provides
+    @Singleton
+    static OkHttpClient provideOkHttpClient(@RefreshClient OkHttpClient baseClient, Cache cache,
             SessionManager sessionManager, TokenRefresher tokenRefresher, AppLogger logger) {
-        OkHttpClient.Builder builder = baseClient.newBuilder();
+        OkHttpClient.Builder builder = baseClient.newBuilder().cache(cache);
         // The auth interceptor must run before the fake API so that the fake sees the token.
         builder.interceptors().add(0, new AuthInterceptor(sessionManager, tokenRefresher));
         return builder

@@ -172,4 +172,18 @@ public class ApiCallerTest {
         assertEquals(2, pinner.getPins().size());
         assertEquals("api.profitnet.example", pinner.getPins().iterator().next().getPattern());
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void anUncheckedExceptionFromTheCallBecomesAnUnknownError() throws Exception {
+        retrofit2.Call<OtpChallengeDto> call = org.mockito.Mockito.mock(retrofit2.Call.class);
+        org.mockito.Mockito.when(call.request()).thenReturn(new okhttp3.Request.Builder()
+                .url(server.url("/v1/auth/otp/request")).build());
+        org.mockito.Mockito.when(call.execute())
+                .thenThrow(new IllegalStateException("contains +40712345678"));
+
+        Result<OtpChallengeDto> result = apiCaller.execute(call);
+
+        assertEquals(AppError.unknown(AppError.NO_HTTP_STATUS), result.getError());
+    }
 }

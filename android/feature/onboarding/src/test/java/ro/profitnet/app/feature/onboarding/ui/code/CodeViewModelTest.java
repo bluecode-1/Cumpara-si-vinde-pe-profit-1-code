@@ -106,8 +106,7 @@ public class CodeViewModelTest {
         User user = User.builder("user-1").displayName(onboardingCompleted ? "Ioana" : "")
                 .onboardingCompleted(onboardingCompleted).build();
         return Result.success(
-                new AuthSession(new TokenPair("access", "refresh", 900), user,
-                        !onboardingCompleted));
+                new AuthSession(new TokenPair("access", "refresh", 900), user));
     }
 
     @Test

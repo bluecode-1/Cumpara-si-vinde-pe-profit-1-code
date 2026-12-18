@@ -15,8 +15,13 @@ public interface TokenStore {
     @Nullable
     StoredSession load();
 
-    /** Stores the session, replacing any previous one. */
-    void save(StoredSession session);
+    /**
+     * Stores the session, replacing any previous one.
+     *
+     * @return {@code false} if it could not be stored safely. The store then holds no session at
+     *         all (neither the previous one nor a copy kept only in memory).
+     */
+    boolean save(StoredSession session);
 
     /** Removes the session. */
     void clear();

@@ -124,7 +124,6 @@ public class FixtureContractTest {
 
         AuthSession session = ModelMappers.toAuthSession(dto);
         assertNotNull(session);
-        assertTrue(session.isNewUser());
         assertEquals("fixture.access.token", session.getTokens().getAccessToken());
         assertFalse(session.getUser().isOnboardingCompleted());
         assertEquals("", session.getUser().getDisplayName());

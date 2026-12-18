@@ -15,10 +15,14 @@ public class ProfitNetApp extends Application {
     @Inject
     CrashReporter crashReporter;
 
+    @Inject
+    SessionExpiryCleanup sessionExpiryCleanup;
+
     @Override
     public void onCreate() {
         // Hilt injects the fields in super.onCreate().
         super.onCreate();
         CrashHandler.install(crashReporter);
+        sessionExpiryCleanup.start();
     }
 }

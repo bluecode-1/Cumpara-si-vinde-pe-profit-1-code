@@ -13,11 +13,12 @@ import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.NavController;
 import androidx.navigation.NavDeepLinkRequest;
 import androidx.navigation.NavGraph;
-import androidx.navigation.NavOptions;
 import androidx.navigation.fragment.NavHostFragment;
 
 import dagger.hilt.android.AndroidEntryPoint;
+import ro.profitnet.app.core.common.Event;
 import ro.profitnet.app.core.common.navigation.DeepLinks;
+import ro.profitnet.app.core.navigation.SafeNavigation;
 import ro.profitnet.app.databinding.ActivityMainBinding;
 
 /** The single activity: hosts the navigation graph and decides where the app opens. */
@@ -25,6 +26,7 @@ import ro.profitnet.app.databinding.ActivityMainBinding;
 public class MainActivity extends AppCompatActivity {
 
     private NavController navController;
+    private MainViewModel viewModel;
     private boolean graphSet;
 
     @Override
@@ -46,19 +48,31 @@ public class MainActivity extends AppCompatActivity {
         // NavController, so the saved onboarding step must not be opened a second time.
         final boolean freshLaunch = savedInstanceState == null;
 
-        MainViewModel viewModel = new ViewModelProvider(this).get(MainViewModel.class);
+        viewModel = new ViewModelProvider(this).get(MainViewModel.class);
         viewModel.getStartDestination().observe(this, start -> {
             if (graphSet) {
                 return;
             }
             showGraph(start, freshLaunch);
             graphSet = true;
+            // An expiry that arrived while the start destination was being resolved.
+            handleSessionExpired();
         });
-        viewModel.getSessionExpired().observe(this, event -> {
-            if (event.getContentIfNotHandled() != null && graphSet) {
-                navigateClearingBackStack(DeepLinks.ONBOARDING);
-            }
-        });
+        viewModel.getSessionExpired().observe(this, event -> handleSessionExpired());
+    }
+
+    /**
+     * Back to the welcome screen after the session expired. Before the graph is set there is
+     * nowhere to navigate: the event is left unconsumed and handled once the graph exists.
+     */
+    private void handleSessionExpired() {
+        if (!graphSet) {
+            return;
+        }
+        Event<Boolean> event = viewModel.getSessionExpired().getValue();
+        if (event != null && event.getContentIfNotHandled() != null) {
+            SafeNavigation.navigateClearingBackStack(navController, DeepLinks.ONBOARDING);
+        }
     }
 
     private void showGraph(StartDestination start, boolean freshLaunch) {
@@ -73,17 +87,10 @@ public class MainActivity extends AppCompatActivity {
                 navController.navigate(NavDeepLinkRequest.Builder
                         .fromUri(Uri.parse(start.getResumeDeepLink())).build());
             } else {
-                navigateClearingBackStack(start.getResumeDeepLink());
+                SafeNavigation.navigateClearingBackStack(navController,
+                        start.getResumeDeepLink());
             }
         }
-    }
-
-    private void navigateClearingBackStack(String deepLink) {
-        NavOptions options = new NavOptions.Builder()
-                .setPopUpTo(navController.getGraph().getId(), true)
-                .build();
-        navController.navigate(
-                NavDeepLinkRequest.Builder.fromUri(Uri.parse(deepLink)).build(), options);
     }
 
     /** Edge-to-edge: keep content clear of the system bars, display cutout and keyboard. */

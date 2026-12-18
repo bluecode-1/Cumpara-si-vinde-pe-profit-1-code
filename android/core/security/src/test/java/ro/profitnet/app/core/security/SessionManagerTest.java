@@ -21,10 +21,17 @@ public class SessionManagerTest {
             return session;
         }
 
+        boolean failSaves;
+
         @Override
-        public void save(StoredSession newSession) {
-            session = newSession;
+        public boolean save(StoredSession newSession) {
             saves++;
+            if (failSaves) {
+                session = null;
+                return false;
+            }
+            session = newSession;
+            return true;
         }
 
         @Override
@@ -209,6 +216,34 @@ public class SessionManagerTest {
         assertTrue(manager.expireIfAccessToken("a"));
         assertFalse(manager.hasSession());
         assertFalse(manager.expireIfAccessToken("a"));
+        assertEquals(1, expiredCalls.get());
+    }
+
+    @Test
+    public void aSessionThatCannotBeStoredIsNotKeptAnywhere() {
+        listen();
+        store.failSaves = true;
+
+        assertFalse(manager.saveTokens("a", "r", 900));
+
+        assertFalse(manager.hasSession());
+        // A failed sign-in is reported to the caller, not as an expiry.
+        assertEquals(0, expiredCalls.get());
+    }
+
+    @Test
+    public void refreshedTokensThatCannotBeStoredEndTheSession() {
+        listen();
+        manager.saveTokens("a", "r", 900);
+        SessionManager.Snapshot before = manager.snapshot();
+        store.failSaves = true;
+
+        assertFalse(manager.replaceTokens(before, "a2", "r2", 900));
+
+        assertFalse(manager.hasSession());
+        assertEquals(1, expiredCalls.get());
+        // The session has ended: a late rejection of the old one changes nothing.
+        assertFalse(manager.expire(before));
         assertEquals(1, expiredCalls.get());
     }
 }

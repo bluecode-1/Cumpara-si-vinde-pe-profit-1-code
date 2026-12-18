@@ -15,6 +15,8 @@ import androidx.navigation.fragment.NavHostFragment;
 
 import dagger.hilt.android.AndroidEntryPoint;
 import ro.profitnet.app.core.model.ConsentPurpose;
+import ro.profitnet.app.core.navigation.SafeNavigation;
+import ro.profitnet.app.feature.onboarding.R;
 import ro.profitnet.app.feature.onboarding.databinding.FragmentConsentsBinding;
 import ro.profitnet.app.feature.onboarding.domain.model.ConsentSelection;
 import ro.profitnet.app.feature.onboarding.ui.ExternalScreens;
@@ -57,8 +59,8 @@ public class ConsentsFragment extends Fragment {
         viewModel.getState().observe(getViewLifecycleOwner(), this::render);
         viewModel.getSaved().observe(getViewLifecycleOwner(), event -> {
             if (event.getContentIfNotHandled() != null) {
-                NavHostFragment.findNavController(this)
-                        .navigate(ConsentsFragmentDirections.actionConsentsToName());
+                SafeNavigation.navigate(NavHostFragment.findNavController(this),
+                        R.id.consentsFragment, ConsentsFragmentDirections.actionConsentsToName());
             }
         });
     }
@@ -70,12 +72,14 @@ public class ConsentsFragment extends Fragment {
 
     private void render(ConsentsUiState state) {
         ConsentSelection selection = state.getSelection();
-        // The view model is the source of truth (it survives rotation).
-        binding.termsCheck.setChecked(selection.isTerms());
-        binding.privacyCheck.setChecked(selection.isPrivacy());
-        binding.marketingCheck.setChecked(selection.isMarketing());
-        binding.analyticsCheck.setChecked(selection.isAnalytics());
-        binding.aiCheck.setChecked(selection.isAiPhotoProcessing());
+        // The view model is the source of truth (its selection survives rotation and process
+        // death). A box is only touched when it differs, so a state the view has just restored
+        // is never overwritten and the change listeners are not fired for nothing.
+        setChecked(binding.termsCheck, selection.isTerms());
+        setChecked(binding.privacyCheck, selection.isPrivacy());
+        setChecked(binding.marketingCheck, selection.isMarketing());
+        setChecked(binding.analyticsCheck, selection.isAnalytics());
+        setChecked(binding.aiCheck, selection.isAiPhotoProcessing());
 
         boolean editable = !state.isLoading();
         binding.termsCheck.setEnabled(editable);
@@ -91,6 +95,12 @@ public class ConsentsFragment extends Fragment {
         } else {
             binding.message.setText(state.getErrorMessage());
             binding.message.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private static void setChecked(CompoundButton checkBox, boolean checked) {
+        if (checkBox.isChecked() != checked) {
+            checkBox.setChecked(checked);
         }
     }
 

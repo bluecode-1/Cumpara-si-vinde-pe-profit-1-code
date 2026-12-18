@@ -14,8 +14,9 @@ public final class InMemoryTokenStore implements TokenStore {
     }
 
     @Override
-    public synchronized void save(StoredSession newSession) {
+    public synchronized boolean save(StoredSession newSession) {
         session = newSession;
+        return true;
     }
 
     @Override

@@ -11,6 +11,8 @@ import androidx.core.view.ViewCompat;
 import androidx.fragment.app.Fragment;
 import androidx.navigation.fragment.NavHostFragment;
 
+import ro.profitnet.app.core.navigation.SafeNavigation;
+import ro.profitnet.app.feature.onboarding.R;
 import ro.profitnet.app.feature.onboarding.databinding.FragmentWelcomeBinding;
 
 /** Step 1: three statements about the product and the "Start" button. No API call. */
@@ -29,9 +31,10 @@ public class WelcomeFragment extends Fragment {
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         ViewCompat.setAccessibilityHeading(binding.title, true);
-        binding.startButton.setOnClickListener(v ->
-                NavHostFragment.findNavController(this)
-                        .navigate(WelcomeFragmentDirections.actionWelcomeToPhone()));
+        // A second tap lands while Phone is already the current destination: ignored.
+        binding.startButton.setOnClickListener(v -> SafeNavigation.navigate(
+                NavHostFragment.findNavController(this), R.id.welcomeFragment,
+                WelcomeFragmentDirections.actionWelcomeToPhone()));
     }
 
     @Override

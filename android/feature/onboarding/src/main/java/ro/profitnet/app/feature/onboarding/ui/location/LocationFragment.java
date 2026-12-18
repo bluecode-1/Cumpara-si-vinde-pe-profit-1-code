@@ -14,17 +14,14 @@ import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.ViewCompat;
 import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentManager;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.fragment.NavHostFragment;
 
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
-
-import java.util.List;
-
 import dagger.hilt.android.AndroidEntryPoint;
+import ro.profitnet.app.core.navigation.SafeNavigation;
 import ro.profitnet.app.feature.onboarding.R;
 import ro.profitnet.app.feature.onboarding.databinding.FragmentLocationBinding;
-import ro.profitnet.app.feature.onboarding.domain.model.City;
 import ro.profitnet.app.feature.onboarding.ui.ExternalScreens;
 
 /**
@@ -70,11 +67,16 @@ public class LocationFragment extends Fragment {
         binding.openSettingsButton.setOnClickListener(
                 v -> ExternalScreens.openAppSettings(requireContext()));
 
+        getChildFragmentManager().setFragmentResultListener(CityPickerDialogFragment.REQUEST_KEY,
+                getViewLifecycleOwner(), (requestKey, result) -> viewModel.onCityPicked(
+                        result.getString(CityPickerDialogFragment.RESULT_CITY_NAME)));
+
         viewModel.getState().observe(getViewLifecycleOwner(), this::render);
         viewModel.getSaved().observe(getViewLifecycleOwner(), event -> {
             if (event.getContentIfNotHandled() != null) {
-                NavHostFragment.findNavController(this)
-                        .navigate(LocationFragmentDirections.actionLocationToInterests());
+                SafeNavigation.navigate(NavHostFragment.findNavController(this),
+                        R.id.locationFragment,
+                        LocationFragmentDirections.actionLocationToInterests());
             }
         });
     }
@@ -89,15 +91,10 @@ public class LocationFragment extends Fragment {
     }
 
     private void showCityPicker() {
-        List<City> cities = viewModel.getCities();
-        CharSequence[] names = new CharSequence[cities.size()];
-        for (int i = 0; i < names.length; i++) {
-            names[i] = cities.get(i).getName();
+        FragmentManager fragments = getChildFragmentManager();
+        if (fragments.findFragmentByTag(CityPickerDialogFragment.TAG) == null) {
+            new CityPickerDialogFragment().show(fragments, CityPickerDialogFragment.TAG);
         }
-        new MaterialAlertDialogBuilder(requireContext())
-                .setTitle(R.string.location_pick_city)
-                .setItems(names, (dialog, which) -> viewModel.onCitySelected(cities.get(which)))
-                .show();
     }
 
     private void render(LocationUiState state) {
