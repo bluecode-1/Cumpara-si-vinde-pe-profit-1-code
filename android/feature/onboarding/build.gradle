@@ -1,0 +1,48 @@
+import ro.profitnet.buildlogic.BuildSettings
+
+plugins {
+    id 'profitnet.android-feature'
+    id 'profitnet.robolectric'
+}
+
+// Legal documents the user consents to, and the policy version sent with every consent.
+// Overridable with -Pprofitnet.termsUrl=..., -Pprofitnet.privacyUrl=... and
+// -Pprofitnet.policyVersion=...; the defaults are placeholders until the documents exist.
+def termsUrl = BuildSettings.requireHttpsUrl('profitnet.termsUrl',
+        BuildSettings.termsUrl(providers).get())
+def privacyUrl = BuildSettings.requireHttpsUrl('profitnet.privacyUrl',
+        BuildSettings.privacyUrl(providers).get())
+def policyVersion = BuildSettings.requirePolicyVersion(BuildSettings.policyVersion(providers).get())
+
+android {
+    namespace 'ro.profitnet.app.feature.onboarding'
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    defaultConfig {
+        buildConfigField 'String', 'TERMS_URL', "\"${termsUrl}\""
+        buildConfigField 'String', 'PRIVACY_URL', "\"${privacyUrl}\""
+        buildConfigField 'String', 'POLICY_VERSION', "\"${policyVersion}\""
+    }
+}
+
+// The repository tests answer through MockWebServer with the shared fixtures in
+// <repo>/api/fixtures, read in place.
+def apiFixtures = rootProject.layout.projectDirectory.dir('../api/fixtures')
+
+tasks.withType(Test).configureEach {
+    inputs.dir(apiFixtures).withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty 'profitnet.fixturesDir', apiFixtures.asFile.absolutePath
+}
+
+dependencies {
+    implementation project(':core:network')
+    implementation project(':core:security')
+    implementation project(':core:database')
+
+    testImplementation libs.okhttp.mockwebserver
+    testImplementation libs.retrofit.gson
+    testImplementation libs.gson
+}

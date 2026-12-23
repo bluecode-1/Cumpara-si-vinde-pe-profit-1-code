@@ -1,0 +1,28 @@
+// JVM unit tests that need Android framework classes (LocationManager, SQLite, SharedPreferences)
+// run on Robolectric. Applied by the modules that have such tests, after the Android plugin.
+//
+// Robolectric would download its Android framework jar from Maven Central when the tests start.
+// It is resolved by Gradle instead (cached, and checked by dependency verification) and
+// Robolectric runs offline from it. Robolectric picks the jar by the module's targetSdk (36);
+// the version in libs.versions.toml must match it. SDK 36 needs a JDK 21 to run the tests.
+def libs = extensions.getByType(VersionCatalogsExtension).named('libs')
+
+def androidAll = configurations.create('robolectricAndroidAll') {
+    canBeConsumed = false
+    canBeResolved = true
+    transitive = false
+}
+
+dependencies {
+    testImplementation libs.findLibrary('robolectric').get()
+    testImplementation libs.findLibrary('androidx-test-core').get()
+    add(androidAll.name, libs.findLibrary('robolectric-android-all').get())
+}
+
+tasks.withType(Test).configureEach {
+    inputs.files(androidAll).withNormalizer(ClasspathNormalizer)
+    jvmArgumentProviders.add({
+        ['-Drobolectric.offline=true',
+         "-Drobolectric.dependency.dir=${androidAll.singleFile.parent}".toString()]
+    } as CommandLineArgumentProvider)
+}

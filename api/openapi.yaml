@@ -1,0 +1,3915 @@
+openapi: 3.1.0
+info:
+  title: ProfitNet API
+  version: 0.1.0
+  summary: Shared contract for the ProfitNet Android, Flutter and iOS clients.
+  description: |
+    ProfitNet is a C2C marketplace for second-hand items (Romania first).
+
+    Conventions
+    - All money values are integers in minor units (`amountMinor`, bani / euro cents) plus an ISO 4217 `currency`.
+      The MVP trades in RON only: listings, offers and escrow reject any other currency with `422 CURRENCY_NOT_SUPPORTED`,
+      and price filters are in RON. `Money.currency` keeps `EUR` for display preferences and later markets.
+    - All ids are UUID v7 strings. All timestamps are RFC 3339 in UTC.
+    - Lists use cursor pagination: pass `cursor` from the previous `nextCursor`. Searches (`searchListings`,
+      `visualSearch`, `searchWanted`) are capped at 1,000 results: past that `nextCursor` is `null`.
+    - Errors use RFC 9457 `application/problem+json`; `code` is a stable machine-readable string. Every code the API
+      uses is listed in `x-error-codes` below; clients treat an unknown code like the generic code of its status.
+    - Error responses are declared mechanically: every authenticated operation can answer `401 UNAUTHORIZED`; every
+      operation with a path parameter `404 NOT_FOUND`; every mutating operation `422 VALIDATION_FAILED` (or a more
+      specific code); operations that take an `Idempotency-Key` `409`; operations limited to one party, to the owner or
+      to an unrestricted account `403`. `default` covers 5xx and anything not listed.
+    - Idempotency: operations that create something or move state accept an `Idempotency-Key` header; the
+      money-moving ones (`createPayment`, `confirmHandover`, `acceptOffer`, `confirmReceipt`, `cancelTransaction`,
+      `openDispute`) require it. Clients send a fresh UUID for every logical call and reuse it on automatic retries of
+      that call. Keys are kept for 24 hours; a retry with the same key returns the original status and body. The same
+      key with a different body answers `409 IDEMPOTENCY_KEY_REUSED`; the same key while the first request is still
+      running answers `409 REQUEST_IN_PROGRESS` (retry after `Retry-After`).
+    - `429` responses carry a `Retry-After` header (seconds) and repeat the value as `retryAfterSeconds` in the problem body.
+    - `Accept-Language: ro` (default) or `en` selects the language of server-generated text.
+
+    Sessions and step-up
+    - Every successful `verifyOtp` creates a server session; access tokens carry its id in the `sid` claim. A session
+      is bound to the `installationId` sent at verify, when one is sent. `GET /me/sessions` lists them.
+    - Sensitive operations (`createPayoutOnboardingLink`, `requestPhoneChange`, changing an already verified email,
+      `deleteMe`) require an `X-Step-Up-Token` obtained through `POST /auth/step-up` within the last 10 minutes;
+      without it they answer `403 STEP_UP_REQUIRED`.
+    - An account with no sign-in for 12 months that is signed into on a new installation by SMS code alone opens
+      restricted (`Me.restriction.reason = DORMANT_NEW_DEVICE`: no payouts, no past conversations) until step-up
+      succeeds. This protects against recycled phone numbers.
+
+    Location privacy
+    - Listings and wanted requests expose only a public point: the centre of a grid cell of 300 m (1 km where the
+      locality has under 10,000 inhabitants). Radius and bounding-box filters, distance sorting and `distanceKm` are
+      all computed from the public point; `distanceKm` is rounded to 0.5 km with a minimum of 1 km. Exact points are
+      stored only to suggest meeting places and are returned to nobody but their owner.
+
+    Real-time
+    - Chat, read receipts, offer updates and live location use a SignalR hub at `/hubs/chat` (WebSocket transport,
+      JSON protocol). The client first calls `POST /hubs/chat/ticket` and connects with `?ticket=<ticket>`; the
+      access token never travels in a query string. Tickets are single-use and valid 60 seconds; reconnecting needs a
+      new ticket. Edge and WAF logs drop query strings on `/hubs/*`.
+    - REST endpoints below are the source of truth; the hub pushes events (`MessageCreated`, `MessageRead`,
+      `OfferUpdated`, `MeetingUpdated`, `TransactionUpdated`, `DisputeUpdated`, `LocationUpdated`).
+    - Client-to-server hub method: `SendLocation(meetingId, lat, lng, accuracyMeters)` uploads the sharer's position
+      while a location share is active (at most one position per 5 seconds; extra positions are dropped). The REST
+      fallback is `POST /meetings/{meetingId}/location-share/positions`.
+
+    Versioning
+    - Breaking changes ship only under a new base path (`/v2`). Within `/v1` changes are additive: new operations,
+      new optional request fields, new response fields and new documented error responses. Clients ignore unknown
+      response fields. Deprecated fields are marked `deprecated: true` and kept for at least 6 months.
+    - Adding a value to an enum that a shipped client already decodes counts as a breaking change.
+  x-error-codes:
+    BAD_REQUEST: { status: 400, description: 'Malformed request: unparsable JSON, wrong content type or bad header.' }
+    UNAUTHORIZED: { status: 401, description: 'Missing, invalid or expired access token; refresh and retry once.' }
+    REFRESH_TOKEN_INVALID: { status: 401, description: 'Refresh token rejected (expired, revoked, reused or bound to another installation); end the local session.' }
+    FORBIDDEN: { status: 403, description: 'Authenticated but not allowed: wrong party, not the owner.' }
+    STEP_UP_REQUIRED: { status: 403, description: '`X-Step-Up-Token` missing or expired; run step-up and retry.' }
+    ACCOUNT_RESTRICTED: { status: 403, description: 'The account is suspended or in the dormant-new-device state (`Me.restriction`).' }
+    USER_BLOCKED: { status: 403, description: 'One of the two users has blocked the other.' }
+    NOT_FOUND: { status: 404, description: 'The resource does not exist or is not visible to the caller.' }
+    CONFLICT: { status: 409, description: 'Generic state conflict when no specific code applies.' }
+    IDEMPOTENCY_KEY_REUSED: { status: 409, description: 'The `Idempotency-Key` was already used with a different body.' }
+    REQUEST_IN_PROGRESS: { status: 409, description: 'A request with the same `Idempotency-Key` is still running; retry after `Retry-After`.' }
+    EMAIL_NOT_VERIFIED: { status: 409, description: 'Email step-up asked for but the account has no verified email.' }
+    PHONE_IN_USE: { status: 409, description: 'The new phone number belongs to another account.' }
+    DELETION_BLOCKED: { status: 409, description: 'Account deletion refused while escrow funds or disputes are open.' }
+    NO_DELETION_PENDING: { status: 409, description: 'Nothing to cancel: no deletion is scheduled.' }
+    OFFER_NOT_PENDING: { status: 409, description: 'The offer was already accepted, declined, countered, withdrawn or expired.' }
+    TRANSACTION_OPEN: { status: 409, description: 'The listing has an open transaction.' }
+    ESCROW_NOT_FUNDED: { status: 409, description: 'The operation needs a funded escrow (or an agreed barter).' }
+    HANDOVER_OUTSIDE_MEETING_WINDOW: { status: 409, description: 'Fallback code asked for more than 2 hours from the confirmed meeting time.' }
+    CANCELLATION_NOT_ALLOWED: { status: 409, description: 'The transaction can no longer be cancelled by this party; open a dispute.' }
+    DISPUTE_WINDOW_CLOSED: { status: 409, description: 'The dispute window for this transaction and reason has passed.' }
+    LOCATION_SHARE_INACTIVE: { status: 409, description: 'No active location share for this meeting.' }
+    APPEAL_ALREADY_OPEN: { status: 409, description: 'An appeal against this decision is already pending.' }
+    VALIDATION_FAILED: { status: 422, description: 'The request is invalid; field messages are in `errors`.' }
+    OTP_INVALID: { status: 422, description: 'Wrong or expired SMS / step-up code; see `attemptsRemaining`.' }
+    PHONE_NOT_SUPPORTED: { status: 422, description: 'SMS cannot be sent to this number (non-Romanian numbers in the MVP).' }
+    CAPTCHA_REQUIRED: { status: 422, description: 'Reserved: attestation missing or failed and a captcha would be required (no captcha flow in the MVP).' }
+    ACCEPTANCE_REQUIRED: { status: 422, description: '`TERMS` or `PRIVACY` cannot be withdrawn; delete the account instead.' }
+    AGE_CONFIRMATION_REQUIRED: { status: 422, description: 'Onboarding cannot complete without `ageConfirmed: true` (from API 0.2).' }
+    CURRENCY_NOT_SUPPORTED: { status: 422, description: 'Only RON is accepted for prices, offers and escrow in the MVP.' }
+    LISTING_MISSING_REQUIRED_SHOTS: { status: 422, description: 'Publishing needs the capture guide''s required shots.' }
+    HANDOVER_CODE_INVALID: { status: 422, description: 'Wrong QR payload or fallback code; see `attemptsRemaining`.' }
+    HANDOVER_CODE_EXPIRED: { status: 422, description: 'The QR payload or fallback code has expired; show a fresh one.' }
+    EVIDENCE_REQUIRED: { status: 422, description: 'A dispute after a meetup handover needs at least one photo.' }
+    RATE_LIMITED: { status: 429, description: 'Too many requests; wait `Retry-After` seconds.' }
+    OTP_ATTEMPTS_EXCEEDED: { status: 429, description: 'Five wrong codes; the challenge is invalidated, request a new code.' }
+    HANDOVER_ATTEMPTS_EXCEEDED: { status: 429, description: 'Five wrong fallback codes; the fallback is locked for this transaction (the QR still works).' }
+    INTERNAL: { status: 500, description: 'Unexpected server error; safe to retry idempotent calls.' }
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: https://api.profitnet.example/v1
+    description: Production (placeholder host)
+  - url: https://api.staging.profitnet.example/v1
+    description: Staging (placeholder host)
+security:
+  - bearerAuth: []
+tags:
+  - name: Auth
+  - name: Verification
+    description: Identity verification (KYC) and step-up re-authentication for sensitive operations.
+  - name: Me
+  - name: Users
+  - name: Catalog
+  - name: Media
+  - name: Listings
+  - name: Passport
+  - name: Pricing
+  - name: Wanted
+  - name: Closet
+  - name: Chat
+  - name: Offers
+  - name: Meetings
+  - name: Transactions
+  - name: Reviews
+  - name: Reports
+  - name: Moderation
+  - name: Vehicles
+  - name: Compliance
+
+paths:
+  # ───────────────────────────── Auth ─────────────────────────────
+  /auth/otp/request:
+    post:
+      tags: [Auth]
+      operationId: requestOtp
+      summary: Send a one-time code by SMS (verification tier 1).
+      description: |
+        Before calling this the app shows a short privacy notice with a link to the privacy policy (the number is
+        personal data and an SMS is sent to it).
+
+        Limits (each answered with `429 RATE_LIMITED` and `Retry-After`): per phone number 3 codes per 15 minutes and
+        10 per day; per IP address 20 per hour; per `installationId` 5 per hour. In the MVP SMS are sent only to
+        Romanian numbers (`+40`); other numbers answer `422 PHONE_NOT_SUPPORTED`.
+
+        `installationId` and `attestation` (Play Integrity on Android, App Attest on iOS) are optional. When the
+        attestation is missing or fails, the server applies stricter limits or may answer `422 CAPTCHA_REQUIRED`
+        (reserved: there is no captcha flow in the MVP, clients show the generic error).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone]
+              properties:
+                phone: { type: string, description: E.164, pattern: '^\+[1-9][0-9]{7,14}$', examples: ['+40712345678'] }
+                installationId: { $ref: '#/components/schemas/InstallationId' }
+                attestation: { $ref: '#/components/schemas/Attestation' }
+      responses:
+        '202':
+          description: Code sent.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [challengeId, retryAfterSeconds]
+                properties:
+                  challengeId: { $ref: '#/components/schemas/Id' }
+                  retryAfterSeconds: { type: integer, minimum: 0, description: Seconds before the user may ask for a new code. }
+                  expiresAt: { type: string, format: date-time, description: When the code stops working (5 minutes after sending). }
+                  attemptsAllowed: { type: integer, minimum: 1, description: Wrong codes accepted before the challenge is invalidated (5). }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '422':
+          description: |
+            `VALIDATION_FAILED` (malformed number), `PHONE_NOT_SUPPORTED` (not a Romanian number in the MVP) or
+            `CAPTCHA_REQUIRED` (reserved).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/Problem' }
+  /auth/otp/verify:
+    post:
+      tags: [Auth]
+      operationId: verifyOtp
+      summary: Exchange the SMS code for tokens. Creates the account on first use.
+      description: |
+        Each challenge accepts 5 attempts. A wrong code answers `422 OTP_INVALID` with `attemptsRemaining`; after the
+        fifth wrong code the challenge is invalidated and the server answers `429 OTP_ATTEMPTS_EXCEEDED` (the user asks
+        for a new code). An expired code also answers `OTP_INVALID`.
+
+        Success creates a server session (the `sid` claim of the access token). When `installationId` is sent the
+        session is bound to that installation: a later refresh from another installation is rejected.
+
+        An account with no sign-in for 12 months that is signed into on an installation it has never used opens
+        restricted (`Me.restriction`) until step-up succeeds (`POST /auth/step-up`). If step-up is impossible the user
+        may start a fresh account on the number; the old account is then closed and anonymised per the retention rules.
+        An account whose deletion is pending can still sign in and sees `Me.deletionScheduledFor`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challengeId, code]
+              properties:
+                challengeId: { $ref: '#/components/schemas/Id' }
+                code: { type: string, pattern: '^[0-9]{6}$' }
+                installationId: { $ref: '#/components/schemas/InstallationId' }
+      responses:
+        '200':
+          description: Authenticated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthSession' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '422':
+          description: Wrong or expired code (`code` is `OTP_INVALID`, with `attemptsRemaining`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429':
+          description: |
+            `OTP_ATTEMPTS_EXCEEDED` (five wrong codes; the challenge is invalidated) or `RATE_LIMITED`.
+          headers:
+            Retry-After:
+              description: Seconds to wait before the next attempt.
+              schema: { type: integer, minimum: 0 }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      operationId: refreshToken
+      summary: Rotate the refresh token. Reuse of an old token revokes the whole family.
+      description: |
+        A rejected refresh token is always answered with `401` and `code: REFRESH_TOKEN_INVALID`.
+        Clients end the local session only on `400`, `401` or `403` from this endpoint; any other
+        failure (5xx, 429, network) is transient and keeps the session.
+
+        To survive a lost response, the previous refresh token stays valid for a 30 second grace
+        window after rotation and returns the same new pair; reuse after the window revokes the family.
+
+        When the session was bound to an installation at `verifyOtp`, a refresh that sends a different
+        `installationId` is rejected with `401 REFRESH_TOKEN_INVALID`. Omitting `installationId` is accepted.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken: { type: string }
+                installationId: { $ref: '#/components/schemas/InstallationId' }
+      responses:
+        '200':
+          description: New token pair.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenPair' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401':
+          description: The refresh token was rejected (`code` is `REFRESH_TOKEN_INVALID`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/Problem' }
+  /auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      summary: End the current session.
+      description: |
+        Revokes the session identified by the access token's `sid` claim and its refresh token family, and
+        unregisters the push device registered for that session. No body is needed. Other sessions are untouched
+        (see `revokeOtherSessions`).
+      responses:
+        '204': { description: Logged out. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Problem' }
+  /auth/email/request:
+    post:
+      tags: [Auth]
+      operationId: requestEmailVerification
+      summary: Send an email verification link (verification tier 2).
+      description: |
+        Adding a first email needs no step-up. Replacing an email that is already verified requires
+        `X-Step-Up-Token` (`403 STEP_UP_REQUIRED` without it).
+      parameters:
+        - name: X-Step-Up-Token
+          in: header
+          required: false
+          description: Required only when the account already has a verified email.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        '202': { description: Email sent. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /auth/email/confirm:
+    post:
+      tags: [Auth]
+      operationId: confirmEmail
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string }
+      responses:
+        '204': { description: Email verified. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /auth/step-up:
+    post:
+      tags: [Verification]
+      operationId: startStepUp
+      summary: Start a step-up re-authentication before a sensitive operation.
+      description: |
+        `EMAIL_OTP` sends a 6-digit code to the verified email (`409 EMAIL_NOT_VERIFIED` when there is none); finish
+        with `verifyStepUp`. `KYC` opens an identity-document session with the KYC provider (`kycSession`, the same
+        shape `createKycSession` returns); the provider's webhook issues the token and the client polls
+        `getStepUp` until `status` is `COMPLETED`.
+
+        The resulting `stepUpToken` is sent as `X-Step-Up-Token` and is valid for 10 minutes. A successful step-up
+        also lifts a `DORMANT_NEW_DEVICE` restriction.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [method]
+              properties:
+                method: { type: string, enum: [EMAIL_OTP, KYC] }
+      responses:
+        '201':
+          description: Challenge started.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StepUpChallenge' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409':
+          description: '`EMAIL_NOT_VERIFIED`: the account has no verified email; use `KYC`.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/Problem' }
+  /auth/step-up/verify:
+    post:
+      tags: [Verification]
+      operationId: verifyStepUp
+      summary: Exchange the emailed step-up code for a step-up token.
+      description: Same attempt rules as `verifyOtp` (5 attempts, then `429 OTP_ATTEMPTS_EXCEEDED`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challengeId, code]
+              properties:
+                challengeId: { $ref: '#/components/schemas/Id' }
+                code: { type: string, pattern: '^[0-9]{6}$' }
+      responses:
+        '200':
+          description: Step-up token, valid 10 minutes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StepUpToken' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422':
+          description: Wrong or expired code (`OTP_INVALID`, with `attemptsRemaining`).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/Problem' }
+  /auth/step-up/{challengeId}:
+    get:
+      tags: [Verification]
+      operationId: getStepUp
+      summary: Poll a step-up challenge (used by the KYC method, whose token is issued by the provider's webhook).
+      parameters: [{ $ref: '#/components/parameters/ChallengeId' }]
+      responses:
+        '200':
+          description: Challenge state; `stepUpToken` is present once `status` is `COMPLETED`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StepUpChallenge' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Problem' }
+  /kyc/sessions:
+    post:
+      tags: [Verification]
+      operationId: createKycSession
+      summary: Start identity-document verification with the KYC provider (tier 3).
+      responses:
+        '201':
+          description: Session created; open `providerUrl` in the provider SDK or a secure web view.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KycSession' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /hubs/chat/ticket:
+    post:
+      tags: [Chat]
+      operationId: createHubTicket
+      summary: Single-use ticket for connecting to the SignalR hub.
+      description: |
+        Connect to `/hubs/chat?ticket=<ticket>` within 60 seconds. The ticket is single-use and bound to the
+        caller's session; every reconnect needs a new one. The access token is never sent in a query string.
+      responses:
+        '201':
+          description: Ticket.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ticket, expiresAt]
+                properties:
+                  ticket: { type: string, description: Opaque, 128-bit random. }
+                  expiresAt: { type: string, format: date-time }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  # ───────────────────────────── Me ─────────────────────────────
+  /me:
+    get:
+      tags: [Me]
+      operationId: getMe
+      responses:
+        '200':
+          description: The authenticated user.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Problem' }
+    patch:
+      tags: [Me]
+      operationId: updateMe
+      description: |
+        Fields set to `null` are cleared (`homeLocation`, `avatarMediaId`); omitted fields are unchanged.
+        From API 0.2 the server refuses `onboardingCompleted: true` (`422 AGE_CONFIRMATION_REQUIRED`) unless the
+        account has confirmed it is 18 or older (`ageConfirmed: true`, in the same or an earlier request).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MeUpdate' }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+    delete:
+      tags: [Me, Compliance]
+      operationId: deleteMe
+      summary: GDPR erasure request. Blocked while escrow funds or disputes are open.
+      description: |
+        Requires `X-Step-Up-Token`. The account enters a 30-day grace period (`Me.deletionScheduledFor`): the user may
+        still sign in and cancel with `cancelDeletion`. After the grace period personal data are anonymised;
+        transactions and the escrow ledger are kept for 10 years (accounting and tax obligations).
+        `409 DELETION_BLOCKED` while escrow funds or disputes are open.
+      parameters: [{ $ref: '#/components/parameters/StepUpToken' }]
+      responses:
+        '202':
+          description: Deletion scheduled.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [scheduledFor]
+                properties:
+                  scheduledFor: { type: string, format: date-time, description: End of the 30-day grace period. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: '`DELETION_BLOCKED`: escrow funds or disputes are still open.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /me/deletion/cancel:
+    post:
+      tags: [Me, Compliance]
+      operationId: cancelDeletion
+      summary: Cancel a pending account deletion during the grace period.
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      responses:
+        '204': { description: Deletion cancelled; the account is active again. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409':
+          description: '`NO_DELETION_PENDING`.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /me/phone/request:
+    post:
+      tags: [Me, Auth]
+      operationId: requestPhoneChange
+      summary: Start changing the account's phone number. Sends a code by SMS to the NEW number.
+      description: |
+        Requires `X-Step-Up-Token`. The same limits as `requestOtp` apply. `409 PHONE_IN_USE` when the number belongs
+        to another account.
+      parameters: [{ $ref: '#/components/parameters/StepUpToken' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone]
+              properties:
+                phone: { type: string, description: E.164, pattern: '^\+[1-9][0-9]{7,14}$' }
+      responses:
+        '202':
+          description: Code sent to the new number.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [challengeId, retryAfterSeconds]
+                properties:
+                  challengeId: { $ref: '#/components/schemas/Id' }
+                  retryAfterSeconds: { type: integer, minimum: 0 }
+                  expiresAt: { type: string, format: date-time }
+                  attemptsAllowed: { type: integer, minimum: 1 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: '`PHONE_IN_USE`.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/Problem' }
+  /me/phone/confirm:
+    post:
+      tags: [Me, Auth]
+      operationId: confirmPhoneChange
+      summary: Confirm the new number with the code sent to it. Other sessions are signed out.
+      description: Same attempt rules as `verifyOtp`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challengeId, code]
+              properties:
+                challengeId: { $ref: '#/components/schemas/Id' }
+                code: { type: string, pattern: '^[0-9]{6}$' }
+      responses:
+        '200':
+          description: Phone changed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/Problem' }
+  /me/sessions:
+    get:
+      tags: [Me]
+      operationId: listSessions
+      summary: Signed-in sessions (one per successful `verifyOtp`).
+      responses:
+        '200':
+          description: Active sessions, current first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Session' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Problem' }
+  /me/sessions/{sessionId}:
+    delete:
+      tags: [Me]
+      operationId: revokeSession
+      summary: Sign out one session (its refresh tokens and push device are revoked).
+      parameters: [{ $ref: '#/components/parameters/SessionId' }]
+      responses:
+        '204': { description: Revoked. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /me/sessions/revoke-others:
+    post:
+      tags: [Me]
+      operationId: revokeOtherSessions
+      summary: Log out everywhere else - revoke every session except the current one.
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      responses:
+        '204': { description: Other sessions revoked. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /me/consents:
+    get:
+      tags: [Me, Compliance]
+      operationId: listConsents
+      responses:
+        '200':
+          description: Current consent state (derived from the append-only consent ledger).
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Consent' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Problem' }
+    put:
+      tags: [Me, Compliance]
+      operationId: setConsents
+      description: |
+        Each item is appended to the consent ledger (policy version, time, source, hashed IP); the current state is
+        derived from it. `TERMS` and `PRIVACY` are acceptances, not revocable consents: sending `granted: false` for
+        them answers `422 ACCEPTANCE_REQUIRED`. To withdraw them the user deletes the account.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                type: object
+                required: [purpose, granted, policyVersion]
+                properties:
+                  purpose: { $ref: '#/components/schemas/ConsentPurpose' }
+                  granted: { type: boolean }
+                  policyVersion: { type: string }
+      responses:
+        '204': { description: Saved. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /me/data-export:
+    post:
+      tags: [Me, Compliance]
+      operationId: requestDataExport
+      summary: GDPR data portability. Poll `getDataExport` for the download link.
+      description: |
+        The archive is built asynchronously. When it is ready `getDataExport` returns a signed download URL valid
+        24 hours. A notification email is sent only if the account has a verified email; a push notification is sent
+        in any case.
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      responses:
+        '202':
+          description: Export queued.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DataExport' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /me/data-export/{exportId}:
+    get:
+      tags: [Me, Compliance]
+      operationId: getDataExport
+      parameters: [{ $ref: '#/components/parameters/ExportId' }]
+      responses:
+        '200':
+          description: Export state; `downloadUrl` is present when `status` is `READY`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DataExport' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Problem' }
+  /me/devices:
+    put:
+      tags: [Me]
+      operationId: registerDevice
+      summary: Register or refresh the push token for this installation.
+      description: |
+        The device is tied to the current session (`sid`): `logout` or revoking the session unregisters it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [installationId, platform, pushToken]
+              properties:
+                installationId: { type: string }
+                platform: { type: string, enum: [ANDROID, IOS] }
+                pushToken: { type: string }
+                locale: { type: string, examples: [ro-RO] }
+      responses:
+        '204': { description: Registered. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /me/notification-preferences:
+    get:
+      tags: [Me]
+      operationId: getNotificationPreferences
+      responses:
+        '200':
+          description: Per-topic push switches.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationPreferences' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Problem' }
+    put:
+      tags: [Me]
+      operationId: setNotificationPreferences
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NotificationPreferences' }
+      responses:
+        '204': { description: Saved. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /me/saved-listings:
+    get:
+      tags: [Me, Listings]
+      operationId: listSavedListings
+      summary: Saved listings; clients mirror this list for offline browsing.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: updatedSince
+          in: query
+          schema: { type: string, format: date-time }
+          description: Delta sync for the offline cache.
+      responses:
+        '200':
+          description: Page of listings.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListingPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Problem' }
+  /me/matches:
+    get:
+      tags: [Me, Wanted]
+      operationId: listMatches
+      summary: Matches between my listings / closet items and other users' wanted requests, and vice versa.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page of matches.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MatchPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Problem' }
+  /me/blocked-users:
+    get:
+      tags: [Me, Users]
+      operationId: listBlockedUsers
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Users I have blocked.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicUserPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Problem' }
+  /me/impact:
+    get:
+      tags: [Me]
+      operationId: getImpact
+      summary: Personal reuse impact estimate.
+      responses:
+        '200':
+          description: Totals with the methodology version used.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [co2AvoidedGrams, wasteAvoidedGrams, itemsReused, methodologyVersion]
+                properties:
+                  co2AvoidedGrams: { type: integer }
+                  wasteAvoidedGrams: { type: integer }
+                  itemsReused: { type: integer }
+                  methodologyVersion: { type: string }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Problem' }
+  /me/payout-account:
+    get:
+      tags: [Me, Transactions]
+      operationId: getPayoutAccount
+      responses:
+        '200':
+          description: Payout account status at the payment provider.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PayoutAccount' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      tags: [Me, Transactions]
+      operationId: createPayoutOnboardingLink
+      summary: Create a provider-hosted onboarding link so the seller can receive payouts.
+      description: |
+        Requires `X-Step-Up-Token`. Refused (`403 ACCOUNT_RESTRICTED`) while the account is restricted.
+      parameters:
+        - $ref: '#/components/parameters/StepUpToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '201':
+          description: Open `url` in a secure browser tab.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, expiresAt]
+                properties:
+                  url: { type: string, format: uri }
+                  expiresAt: { type: string, format: date-time }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /me/tax-profile:
+    get:
+      tags: [Me, Compliance]
+      operationId: getTaxProfile
+      summary: DAC7 status. `required` becomes true only when the user approaches the reporting thresholds.
+      responses:
+        '200':
+          description: DAC7 status and data, if collected.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TaxProfile' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Problem' }
+    put:
+      tags: [Me, Compliance]
+      operationId: setTaxProfile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TaxProfileInput' }
+      responses:
+        '204': { description: Saved. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  # ───────────────────────────── Users ─────────────────────────────
+  /users/{userId}:
+    get:
+      tags: [Users]
+      operationId: getUser
+      parameters: [{ $ref: '#/components/parameters/UserId' }]
+      responses:
+        '200':
+          description: Public profile with attribute badges (no numeric average).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicUser' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Problem' }
+  /users/{userId}/block:
+    put:
+      tags: [Users]
+      operationId: blockUser
+      summary: Block a user.
+      description: |
+        Blocked users cannot message each other, make offers to each other or see each other's listings and wanted
+        requests. Existing conversations are hidden from the blocker. The blocked user is not notified.
+      parameters: [{ $ref: '#/components/parameters/UserId' }]
+      responses:
+        '204': { description: Blocked. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+    delete:
+      tags: [Users]
+      operationId: unblockUser
+      parameters: [{ $ref: '#/components/parameters/UserId' }]
+      responses:
+        '204': { description: Unblocked. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  # ───────────────────────────── Catalog ─────────────────────────────
+  /categories:
+    get:
+      tags: [Catalog]
+      operationId: listCategories
+      security: []
+      responses:
+        '200':
+          description: Full category tree (cacheable, ETag).
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Category' }
+        default: { $ref: '#/components/responses/Problem' }
+  /categories/{categoryId}/capture-guide:
+    get:
+      tags: [Catalog]
+      operationId: getCaptureGuide
+      summary: Guided-photography shots and the 5-level condition criteria for a category.
+      security: []
+      parameters: [{ $ref: '#/components/parameters/CategoryId' }]
+      responses:
+        '200':
+          description: Capture guide (cacheable, ETag).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CaptureGuide' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Problem' }
+  /home:
+    get:
+      tags: [Catalog]
+      operationId: getHome
+      summary: Finite home screen - nearby today, curated collections, matches. Not a feed.
+      parameters:
+        - $ref: '#/components/parameters/Lat'
+        - $ref: '#/components/parameters/Lng'
+      responses:
+        '200':
+          description: Home sections.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Home' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Problem' }
+  /safe-spots:
+    get:
+      tags: [Meetings]
+      operationId: listSafeSpots
+      parameters:
+        - $ref: '#/components/parameters/LatRequired'
+        - $ref: '#/components/parameters/LngRequired'
+        - $ref: '#/components/parameters/RadiusKm'
+      responses:
+        '200':
+          description: Recommended public meeting places.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/SafeSpot' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  # ───────────────────────────── Media ─────────────────────────────
+  /media/uploads:
+    post:
+      tags: [Media]
+      operationId: createUpload
+      summary: Open a resumable upload session.
+      description: |
+        The client compresses the image (WebP on Android/Flutter, HEIC on iOS), strips EXIF/GPS,
+        then uploads fixed-size blocks to `blockUrlTemplate` (replace `{blockId}`) with HTTP PUT.
+        Blocks may be retried or resumed in any order. The server strips metadata again and
+        transcodes after `completeUpload`.
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [contentType, sizeBytes, purpose]
+              properties:
+                contentType: { type: string, enum: [image/webp, image/heic, image/jpeg, application/pdf] }
+                sizeBytes: { type: integer, maximum: 15728640 }
+                purpose: { type: string, enum: [LISTING_PHOTO, RECEIPT, VEHICLE_DOCUMENT, AVATAR, CHAT_IMAGE, VISUAL_SEARCH] }
+                shotKey: { type: string, description: Capture-guide shot this photo satisfies. }
+      responses:
+        '201':
+          description: Upload session.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UploadSession' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /media/uploads/{uploadId}:
+    get:
+      tags: [Media]
+      operationId: getUpload
+      summary: Which blocks have been received (used to resume after an interruption).
+      parameters: [{ $ref: '#/components/parameters/UploadId' }]
+      responses:
+        '200':
+          description: Upload session state.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UploadSession' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Problem' }
+  /media/uploads/{uploadId}/complete:
+    post:
+      tags: [Media]
+      operationId: completeUpload
+      parameters:
+        - $ref: '#/components/parameters/UploadId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [blockIds]
+              properties:
+                blockIds:
+                  type: array
+                  items: { type: string }
+                redactions:
+                  type: array
+                  description: Rectangles (relative 0..1) to black out, e.g. personal data on a receipt.
+                  items: { $ref: '#/components/schemas/Rect' }
+      responses:
+        '200':
+          description: Media committed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Media' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  # ───────────────────────────── Listings ─────────────────────────────
+  /listings:
+    get:
+      tags: [Listings]
+      operationId: searchListings
+      summary: Search with filters and optional radius. Results are capped (no infinite feed).
+      description: |
+        Radius, bounding box, `DISTANCE` sorting and `distanceKm` use each listing's public point, never the exact one.
+        Results are capped at 1,000 (`nextCursor` becomes `null`). Listings of users the caller has blocked, or who
+        have blocked the caller, are excluded.
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: categoryId, in: query, schema: { $ref: '#/components/schemas/Id' } }
+        - { name: kind, in: query, schema: { $ref: '#/components/schemas/ListingKind' } }
+        - { name: minCondition, in: query, schema: { $ref: '#/components/schemas/ConditionGrade' } }
+        - { name: priceMinMinor, in: query, description: 'Minimum price in RON minor units (bani). The MVP is RON-only.', schema: { type: integer, minimum: 0 } }
+        - { name: priceMaxMinor, in: query, description: 'Maximum price in RON minor units (bani). The MVP is RON-only.', schema: { type: integer, minimum: 0 } }
+        - { name: acceptsBarter, in: query, schema: { type: boolean } }
+        - { name: hasPassport, in: query, schema: { type: boolean } }
+        - $ref: '#/components/parameters/Lat'
+        - $ref: '#/components/parameters/Lng'
+        - $ref: '#/components/parameters/RadiusKm'
+        - name: bbox
+          in: query
+          description: Map viewport as `minLng,minLat,maxLng,maxLat`. Alternative to lat/lng/radius.
+          schema: { type: string }
+        - name: sort
+          in: query
+          schema: { type: string, enum: [RELEVANCE, DISTANCE, NEWEST, PRICE_ASC, PRICE_DESC], default: RELEVANCE }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page of listing summaries.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListingPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      tags: [Listings]
+      operationId: createListing
+      summary: Create a draft listing. Drafts created offline are synced with their client-generated id.
+      description: |
+        Prices must be in RON (`422 CURRENCY_NOT_SUPPORTED` otherwise). A draft that is not edited for 30 days is
+        deleted (`Listing.draftExpiresAt`).
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ListingInput' }
+      responses:
+        '201':
+          description: Draft created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Listing' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /listings/suggestions:
+    post:
+      tags: [Listings]
+      operationId: suggestListingFields
+      summary: AI suggestions (title, category, description, attributes) from uploaded photos. Always editable.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mediaIds]
+              properties:
+                mediaIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 6
+                  items: { $ref: '#/components/schemas/Id' }
+                categoryId: { $ref: '#/components/schemas/Id' }
+      responses:
+        '200':
+          description: Suggestions.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListingSuggestion' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /listings/visual-search:
+    post:
+      tags: [Listings]
+      operationId: visualSearch
+      summary: Find visually similar listings from an uploaded photo.
+      description: Capped at 1,000 results, like `searchListings`. Distances use the public point.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mediaId]
+              properties:
+                mediaId: { $ref: '#/components/schemas/Id' }
+                lat: { type: number }
+                lng: { type: number }
+                radiusKm: { type: number }
+      responses:
+        '200':
+          description: Similar listings, best match first.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListingPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /listings/{listingId}:
+    get:
+      tags: [Listings]
+      operationId: getListing
+      parameters: [{ $ref: '#/components/parameters/ListingId' }]
+      responses:
+        '200':
+          description: Listing with passport summary and seller badges.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Listing' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Problem' }
+    patch:
+      tags: [Listings]
+      operationId: updateListing
+      description: Prices must be in RON (`422 CURRENCY_NOT_SUPPORTED` otherwise). Editing a draft resets its expiry.
+      parameters: [{ $ref: '#/components/parameters/ListingId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ListingInput' }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Listing' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+    delete:
+      tags: [Listings]
+      operationId: withdrawListing
+      summary: Withdraw. The item and its passport return to the owner's closet.
+      parameters: [{ $ref: '#/components/parameters/ListingId' }]
+      responses:
+        '204': { description: Withdrawn. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /listings/{listingId}/publish:
+    post:
+      tags: [Listings]
+      operationId: publishListing
+      summary: Validate required shots and condition criteria, run automated moderation, publish.
+      parameters:
+        - $ref: '#/components/parameters/ListingId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: |
+            Published, sent to manual review or rejected (`status`). A `REJECTED` listing carries
+            `moderationDecisionId`, which can be appealed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Listing' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422':
+          description: '`LISTING_MISSING_REQUIRED_SHOTS`, `CURRENCY_NOT_SUPPORTED` or `VALIDATION_FAILED`.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
+  /listings/{listingId}/mark-sold:
+    post:
+      tags: [Listings]
+      operationId: markListingSold
+      summary: Seller only. Record a sale made outside escrow (cash, in person).
+      description: |
+        The listing becomes `SOLD` and pending offers on it expire. `buyerUserId` is optional and only recorded for
+        the seller's history; no review is enabled. The passport does NOT transfer: ownership changes only through
+        a QR handover in an in-app transaction. Not allowed while a transaction on the listing is open
+        (`409 TRANSACTION_OPEN`).
+      parameters:
+        - $ref: '#/components/parameters/ListingId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                buyerUserId: { $ref: '#/components/schemas/Id' }
+      responses:
+        '200':
+          description: Listing marked sold.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Listing' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /listings/{listingId}/saved:
+    put:
+      tags: [Listings]
+      operationId: saveListing
+      parameters: [{ $ref: '#/components/parameters/ListingId' }]
+      responses:
+        '204': { description: Saved. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+    delete:
+      tags: [Listings]
+      operationId: unsaveListing
+      parameters: [{ $ref: '#/components/parameters/ListingId' }]
+      responses:
+        '204': { description: Removed. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /listings/{listingId}/bundle-quote:
+    post:
+      tags: [Listings]
+      operationId: quoteBundle
+      summary: '"Golesc casa" - total price for the items the buyer ticked, with the volume discount applied.'
+      parameters: [{ $ref: '#/components/parameters/ListingId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [bundleItemIds]
+              properties:
+                bundleItemIds:
+                  type: array
+                  minItems: 1
+                  items: { $ref: '#/components/schemas/Id' }
+      responses:
+        '200':
+          description: Quote.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [subtotal, discount, total, quoteId, expiresAt]
+                properties:
+                  quoteId: { $ref: '#/components/schemas/Id' }
+                  subtotal: { $ref: '#/components/schemas/Money' }
+                  discount: { $ref: '#/components/schemas/Money' }
+                  total: { $ref: '#/components/schemas/Money' }
+                  expiresAt: { type: string, format: date-time }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  # ───────────────────────────── Passport ─────────────────────────────
+  /passports/{passportId}:
+    get:
+      tags: [Passport]
+      operationId: getPassport
+      summary: Item passport. Previous owners are shown as a count, never as identities.
+      description: |
+        The public view omits the serial number, purchase price and receipt; they are returned in `ownerOnly` to
+        the current owner only.
+      parameters: [{ $ref: '#/components/parameters/PassportId' }]
+      responses:
+        '200':
+          description: Passport with event history.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ItemPassport' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Problem' }
+    patch:
+      tags: [Passport]
+      operationId: updatePassport
+      summary: Current owner only.
+      parameters: [{ $ref: '#/components/parameters/PassportId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ItemPassportInput' }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ItemPassport' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /passports/{passportId}/events:
+    post:
+      tags: [Passport]
+      operationId: addPassportEvent
+      summary: Append a repair or note. Ownership transfers are written by the system only.
+      parameters:
+        - $ref: '#/components/parameters/PassportId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, occurredOn]
+              properties:
+                type: { type: string, enum: [REPAIR, SERVICE, NOTE] }
+                occurredOn: { type: string, format: date }
+                description: { type: string, maxLength: 500 }
+                mediaIds:
+                  type: array
+                  items: { $ref: '#/components/schemas/Id' }
+      responses:
+        '201':
+          description: Event appended.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PassportEvent' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  # ───────────────────────────── Pricing ─────────────────────────────
+  /pricing/estimate:
+    post:
+      tags: [Pricing]
+      operationId: estimatePrice
+      summary: Fair price range from completed in-app sales (never from active listings).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [categoryId, condition]
+              properties:
+                categoryId: { $ref: '#/components/schemas/Id' }
+                condition: { $ref: '#/components/schemas/ConditionGrade' }
+                attributes: { $ref: '#/components/schemas/Attributes' }
+                purchaseYear: { type: integer }
+      responses:
+        '200':
+          description: Estimate. `status` is INSUFFICIENT_DATA when the sample is below the threshold.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PriceEstimate' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  # ───────────────────────────── Wanted ─────────────────────────────
+  /wanted:
+    get:
+      tags: [Wanted]
+      operationId: searchWanted
+      description: |
+        Results expose only `approximateLocation` (public point) and `distanceKm`; radius filtering uses the public
+        point. Capped at 1,000 results.
+      parameters:
+        - { name: categoryId, in: query, schema: { $ref: '#/components/schemas/Id' } }
+        - { name: mine, in: query, schema: { type: boolean } }
+        - $ref: '#/components/parameters/Lat'
+        - $ref: '#/components/parameters/Lng'
+        - $ref: '#/components/parameters/RadiusKm'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page of wanted requests.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WantedPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      tags: [Wanted]
+      operationId: createWanted
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WantedInput' }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Wanted' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /wanted/{wantedId}:
+    get:
+      tags: [Wanted]
+      operationId: getWanted
+      description: When the caller is the requester the response includes `ownerOnly.location` (the exact point).
+      parameters: [{ $ref: '#/components/parameters/WantedId' }]
+      responses:
+        '200':
+          description: Wanted request.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Wanted' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Problem' }
+    patch:
+      tags: [Wanted]
+      operationId: updateWanted
+      parameters: [{ $ref: '#/components/parameters/WantedId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WantedInput' }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Wanted' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+    delete:
+      tags: [Wanted]
+      operationId: closeWanted
+      parameters: [{ $ref: '#/components/parameters/WantedId' }]
+      responses:
+        '204': { description: Closed. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  # ───────────────────────────── Closet ─────────────────────────────
+  /closet/items:
+    get:
+      tags: [Closet]
+      operationId: listClosetItems
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: My inventory (private).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClosetItemPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      tags: [Closet]
+      operationId: createClosetItem
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClosetItemInput' }
+      responses:
+        '201':
+          description: Created, together with its passport.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClosetItem' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /closet/items/{closetItemId}:
+    patch:
+      tags: [Closet]
+      operationId: updateClosetItem
+      parameters: [{ $ref: '#/components/parameters/ClosetItemId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClosetItemInput' }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClosetItem' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+    delete:
+      tags: [Closet]
+      operationId: deleteClosetItem
+      parameters: [{ $ref: '#/components/parameters/ClosetItemId' }]
+      responses:
+        '204': { description: Deleted. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /closet/items/{closetItemId}/list:
+    post:
+      tags: [Closet, Listings]
+      operationId: listClosetItemForSale
+      summary: Turn a closet item into a draft listing that reuses its photos and passport.
+      parameters:
+        - $ref: '#/components/parameters/ClosetItemId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '201':
+          description: Draft listing.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Listing' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  # ───────────────────────────── Chat ─────────────────────────────
+  /conversations:
+    get:
+      tags: [Chat]
+      operationId: listConversations
+      description: |
+        Messages are kept 24 months after the conversation's last activity, and for as long as a dispute on it is
+        open. Conversations with a user the caller has blocked are hidden.
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Conversations, most recent first.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConversationPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      tags: [Chat]
+      operationId: openConversation
+      summary: Open (or return the existing) conversation about a listing or a wanted request.
+      description: |
+        At least one of `listingId` or `wantedId` is required. Not allowed between users where either has blocked
+        the other (`403 USER_BLOCKED`).
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              anyOf:
+                - required: [listingId]
+                - required: [wantedId]
+              properties:
+                listingId: { $ref: '#/components/schemas/Id' }
+                wantedId: { $ref: '#/components/schemas/Id' }
+      responses:
+        '200':
+          description: Conversation.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Conversation' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /conversations/{conversationId}/messages:
+    get:
+      tags: [Chat]
+      operationId: listMessages
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Messages, newest first.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MessagePage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      tags: [Chat]
+      operationId: sendMessage
+      summary: Send text or an image.
+      description: |
+        Until the conversation has a confirmed transaction, links, IBANs and phone numbers are
+        masked server-side (`maskedSpans`) and scam patterns attach a `safetyNotice` that the
+        recipient sees next to the message. A message needs non-empty `text`, a `mediaId`, or both.
+        Refused with `403 USER_BLOCKED` when either user has blocked the other.
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [clientMessageId]
+              anyOf:
+                - required: [text]
+                - required: [mediaId]
+              properties:
+                clientMessageId: { type: string, description: Client-generated id for de-duplication. }
+                text: { type: string, minLength: 1, maxLength: 2000 }
+                mediaId: { $ref: '#/components/schemas/Id' }
+      responses:
+        '201':
+          description: Message stored and fanned out.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Message' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /conversations/{conversationId}/read:
+    post:
+      tags: [Chat]
+      operationId: markRead
+      parameters: [{ $ref: '#/components/parameters/ConversationId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [upToMessageId]
+              properties:
+                upToMessageId: { $ref: '#/components/schemas/Id' }
+      responses:
+        '204': { description: Read receipt recorded. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  # ───────────────────────────── Offers ─────────────────────────────
+  /conversations/{conversationId}/offers:
+    post:
+      tags: [Offers]
+      operationId: createOffer
+      summary: Structured offer - money, barter, or mixed. Appears in the chat as an OFFER message.
+      description: |
+        Offers are bound to the conversation's listing. To answer a wanted request with an item, the seller lists
+        it first and opens the conversation with both `listingId` and `wantedId`. Cash must be in RON
+        (`422 CURRENCY_NOT_SUPPORTED`). Refused with `403 USER_BLOCKED` when either user has blocked the other.
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OfferInput' }
+      responses:
+        '201':
+          description: Offer created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Offer' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /offers/{offerId}:
+    get:
+      tags: [Offers]
+      operationId: getOffer
+      parameters: [{ $ref: '#/components/parameters/OfferId' }]
+      responses:
+        '200':
+          description: Offer.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Offer' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Problem' }
+  /offers/{offerId}/accept:
+    post:
+      tags: [Offers]
+      operationId: acceptOffer
+      summary: Accept. Creates the transaction and reserves the listing.
+      description: |
+        The transaction starts in `AWAITING_PAYMENT` when cash flows through escrow, or in `AGREED` when nothing is
+        to be paid (pure barter). `409 OFFER_NOT_PENDING` when the offer was already answered, withdrawn or expired.
+      parameters:
+        - $ref: '#/components/parameters/OfferId'
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      responses:
+        '200':
+          description: The created transaction.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Transaction' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /offers/{offerId}/withdraw:
+    post:
+      tags: [Offers]
+      operationId: withdrawOffer
+      summary: The offer's author withdraws a PENDING offer.
+      parameters:
+        - $ref: '#/components/parameters/OfferId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Withdrawn.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Offer' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /offers/{offerId}/decline:
+    post:
+      tags: [Offers]
+      operationId: declineOffer
+      parameters:
+        - $ref: '#/components/parameters/OfferId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Declined.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Offer' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /offers/{offerId}/counter:
+    post:
+      tags: [Offers]
+      operationId: counterOffer
+      summary: Counter-offer. The original becomes COUNTERED and links to the new one.
+      parameters:
+        - $ref: '#/components/parameters/OfferId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OfferInput' }
+      responses:
+        '201':
+          description: New offer.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Offer' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  # ───────────────────────────── Meetings ─────────────────────────────
+  /conversations/{conversationId}/meetings:
+    post:
+      tags: [Meetings]
+      operationId: proposeMeeting
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Exactly one of `safeSpotId` or `customPlace`.
+              required: [startsAt]
+              oneOf:
+                - required: [safeSpotId]
+                - required: [customPlace]
+              properties:
+                startsAt: { type: string, format: date-time }
+                safeSpotId: { $ref: '#/components/schemas/Id' }
+                customPlace: { $ref: '#/components/schemas/Place' }
+      responses:
+        '201':
+          description: Meeting proposed (appears in the chat as a MEETING message).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Meeting' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /meetings/{meetingId}:
+    patch:
+      tags: [Meetings]
+      operationId: respondToMeeting
+      parameters: [{ $ref: '#/components/parameters/MeetingId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [CONFIRMED, DECLINED, CANCELLED] }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Meeting' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /meetings/{meetingId}/location-share:
+    post:
+      tags: [Meetings]
+      operationId: startLocationShare
+      summary: Create a time-limited link that a trusted person can open without an account.
+      description: |
+        `shareUrl` embeds `shareToken` (128-bit random), which the viewer page passes to `getLiveLocation`. The token
+        expires with the share and is revoked by `stopLocationShare`. While the share is active the sharer's app
+        uploads positions with the hub method `SendLocation` (or `postLocationSharePosition`), at most one per
+        5 seconds.
+      parameters:
+        - $ref: '#/components/parameters/MeetingId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                durationMinutes: { type: integer, minimum: 15, maximum: 240, default: 60 }
+      responses:
+        '201':
+          description: Share link. Positions are pushed over the hub and never stored after expiry.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [shareUrl, expiresAt]
+                properties:
+                  shareUrl: { type: string, format: uri }
+                  shareToken: { type: string }
+                  expiresAt: { type: string, format: date-time }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+    delete:
+      tags: [Meetings]
+      operationId: stopLocationShare
+      summary: Stop sharing; the share token is revoked and stored positions are deleted.
+      parameters: [{ $ref: '#/components/parameters/MeetingId' }]
+      responses:
+        '204': { description: Stopped. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /meetings/{meetingId}/location-share/positions:
+    post:
+      tags: [Meetings]
+      operationId: postLocationSharePosition
+      summary: REST fallback for the hub method `SendLocation`. Sharer only, while the share is active.
+      description: |
+        At most one position per 5 seconds (`429 RATE_LIMITED` otherwise). `409 LOCATION_SHARE_INACTIVE` when no
+        share is active. Positions are deleted when the share expires or is stopped.
+      parameters:
+        - $ref: '#/components/parameters/MeetingId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lat, lng]
+              properties:
+                lat: { type: number, minimum: -90, maximum: 90 }
+                lng: { type: number, minimum: -180, maximum: 180 }
+                accuracyMeters: { type: number, minimum: 0 }
+      responses:
+        '204': { description: Position accepted. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/Problem' }
+  /live/{shareToken}:
+    get:
+      tags: [Meetings]
+      operationId: getLiveLocation
+      summary: Account-less viewer of a live location share (the page behind `shareUrl`).
+      description: |
+        No authentication: the token is the capability. Unknown, expired or revoked tokens answer `404 NOT_FOUND`
+        (the viewer cannot tell which). Rate-limited per IP.
+      security: []
+      parameters:
+        - name: shareToken
+          in: path
+          required: true
+          schema: { type: string, minLength: 22 }
+      responses:
+        '200':
+          description: Last known position.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LiveLocation' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  # ───────────────────────────── Transactions ─────────────────────────────
+  /transactions:
+    get:
+      tags: [Transactions]
+      operationId: listTransactions
+      description: Transactions and the escrow ledger are kept 10 years (accounting and tax obligations), also after account deletion.
+      parameters:
+        - { name: role, in: query, schema: { type: string, enum: [BUYER, SELLER] } }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: My transactions.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TransactionPage' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        default: { $ref: '#/components/responses/Problem' }
+  /transactions/{transactionId}:
+    get:
+      tags: [Transactions]
+      operationId: getTransaction
+      parameters: [{ $ref: '#/components/parameters/TransactionId' }]
+      responses:
+        '200':
+          description: Transaction with escrow state.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Transaction' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Problem' }
+  /transactions/{transactionId}/payment:
+    post:
+      tags: [Transactions]
+      operationId: createPayment
+      summary: Buyer starts the escrow payment. Returns what the provider's mobile SDK needs.
+      parameters:
+        - $ref: '#/components/parameters/TransactionId'
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [fulfilment]
+              properties:
+                fulfilment: { $ref: '#/components/schemas/Fulfilment' }
+      responses:
+        '200':
+          description: Provider-specific client parameters. Card data never touches our servers.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentSheet' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /transactions/{transactionId}/handover-code:
+    get:
+      tags: [Transactions]
+      operationId: getHandoverCode
+      summary: Buyer only. Short-lived signed token to render as a QR code at the meeting.
+      description: |
+        Available when escrow is `FUNDED`, or when escrow is `NONE` and the transaction is `AGREED` (barter). The
+        token rotates every 60 seconds; the app refreshes it while the QR screen is visible.
+
+        The 6-digit `fallbackCode` (for a broken camera or poor light) is returned only with `includeFallback=true`,
+        which the app sends after the buyer confirms `fallbackWarning` ("give this code only in person, after you
+        have checked the item"). The code is valid 10 minutes and, when a meeting is confirmed, can only be
+        requested within 2 hours before or after its start (`409 HANDOVER_OUTSIDE_MEETING_WINDOW`). Five wrong codes
+        lock the fallback for the transaction (`429 HANDOVER_ATTEMPTS_EXCEEDED`); the QR keeps working.
+        `409 ESCROW_NOT_FUNDED` before payment.
+      parameters:
+        - $ref: '#/components/parameters/TransactionId'
+        - name: includeFallback
+          in: query
+          schema: { type: boolean, default: false }
+          description: Also return the 6-digit fallback code. Send only after the buyer confirmed `fallbackWarning`.
+      responses:
+        '200':
+          description: Token to show.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [qrPayload, expiresAt]
+                properties:
+                  qrPayload: { type: string }
+                  expiresAt: { type: string, format: date-time, description: Expiry of `qrPayload` (60 s). }
+                  fallbackCode: { type: string, pattern: '^[0-9]{6}$', description: Only with `includeFallback=true`. }
+                  fallbackExpiresAt: { type: string, format: date-time, description: Expiry of `fallbackCode` (10 min). }
+                  fallbackWarning: { type: string, description: Localised text the buyer must confirm before seeing the code. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`ESCROW_NOT_FUNDED` or `HANDOVER_OUTSIDE_MEETING_WINDOW`.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429':
+          description: '`HANDOVER_ATTEMPTS_EXCEEDED`: the fallback code is locked for this transaction.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
+  /transactions/{transactionId}/handover:
+    post:
+      tags: [Transactions]
+      operationId: confirmHandover
+      summary: Seller only. Submit the scanned QR payload; escrow is released and the passport transfers.
+      description: |
+        Exactly one of `qrPayload` or `fallbackCode`. For a funded MEETUP transaction the seller payout is released
+        24 hours after the handover (`Escrow.autoReleaseAt`); during that window the buyer may open a dispute only
+        for `NOT_AS_DESCRIBED`, with evidence. For a barter (`AGREED`, escrow `NONE`) the transaction completes at once
+        and both passports transfer.
+
+        Errors: `422 HANDOVER_CODE_INVALID` / `HANDOVER_CODE_EXPIRED` (wrong or stale code),
+        `429 HANDOVER_ATTEMPTS_EXCEEDED` after five wrong fallback codes, `409 ESCROW_NOT_FUNDED`.
+      parameters:
+        - $ref: '#/components/parameters/TransactionId'
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              oneOf:
+                - required: [qrPayload]
+                - required: [fallbackCode]
+              properties:
+                qrPayload: { type: string, minLength: 1 }
+                fallbackCode: { type: string, pattern: '^[0-9]{6}$' }
+      responses:
+        '200':
+          description: Handover recorded.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Transaction' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        '429':
+          description: '`HANDOVER_ATTEMPTS_EXCEEDED`.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
+  /transactions/{transactionId}/shipment:
+    put:
+      tags: [Transactions]
+      operationId: setShipment
+      summary: Seller only. Attach courier and tracking number for a shipped order.
+      parameters: [{ $ref: '#/components/parameters/TransactionId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [carrier, trackingNumber]
+              properties:
+                carrier: { type: string }
+                trackingNumber: { type: string }
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Transaction' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /transactions/{transactionId}/receipt:
+    post:
+      tags: [Transactions]
+      operationId: confirmReceipt
+      summary: Buyer confirms a courier delivery. Otherwise escrow auto-releases 48h after delivery without a dispute.
+      parameters:
+        - $ref: '#/components/parameters/TransactionId'
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      responses:
+        '200':
+          description: Released.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Transaction' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /transactions/{transactionId}/cancel:
+    post:
+      tags: [Transactions]
+      operationId: cancelTransaction
+      summary: Cancel before handover; a funded escrow is refunded in full.
+      description: |
+        Who may cancel: in `AWAITING_PAYMENT` and `AGREED` either party; in `PAID` the buyer or the seller, before the
+        handover, with a full refund. After the handover, and in `SHIPPED` or `DELIVERED`, only a dispute can undo
+        the transaction (`409 CANCELLATION_NOT_ALLOWED`). The listing returns to `ACTIVE`.
+      parameters:
+        - $ref: '#/components/parameters/TransactionId'
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 500 }
+      responses:
+        '200':
+          description: Cancelled.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Transaction' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /transactions/{transactionId}/dispute:
+    post:
+      tags: [Transactions]
+      operationId: openDispute
+      summary: Freeze the escrow and send the case to human review.
+      description: |
+        Buyer: while escrow is `FUNDED` (MEETUP, before handover: any reason; COURIER: until 48 h after delivery) and,
+        after a MEETUP handover, during the 24-hour window before payout with reason `NOT_AS_DESCRIBED` and at least
+        one photo (`422 EVIDENCE_REQUIRED`). Seller: while escrow is `FUNDED`. Outside these windows
+        `409 DISPUTE_WINDOW_CLOSED`. The counterparty is asked for a response (`Dispute.responseDueAt`).
+      parameters:
+        - $ref: '#/components/parameters/TransactionId'
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { $ref: '#/components/schemas/DisputeReason' }
+                description: { type: string, maxLength: 2000 }
+                mediaIds:
+                  type: array
+                  maxItems: 10
+                  items: { $ref: '#/components/schemas/Id' }
+      responses:
+        '201':
+          description: Dispute opened; the transaction becomes `DISPUTED` and escrow `FROZEN`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dispute' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /disputes/{disputeId}:
+    get:
+      tags: [Transactions]
+      operationId: getDispute
+      summary: Dispute with evidence from both parties and, once decided, the resolution. Parties only.
+      parameters: [{ $ref: '#/components/parameters/DisputeId' }]
+      responses:
+        '200':
+          description: Dispute.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dispute' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Problem' }
+  /disputes/{disputeId}/evidence:
+    post:
+      tags: [Transactions]
+      operationId: addDisputeEvidence
+      summary: Either party adds text and/or photos while the dispute is not resolved.
+      parameters:
+        - $ref: '#/components/parameters/DisputeId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DisputeEvidenceInput' }
+      responses:
+        '201':
+          description: Evidence added.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dispute' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /disputes/{disputeId}/response:
+    post:
+      tags: [Transactions]
+      operationId: respondToDispute
+      summary: The counterparty's statement, due by `responseDueAt`. Once only; later additions go through evidence.
+      parameters:
+        - $ref: '#/components/parameters/DisputeId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DisputeEvidenceInput' }
+      responses:
+        '201':
+          description: Response recorded; the dispute moves to `UNDER_REVIEW`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dispute' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  # ───────────────────────────── Reviews ─────────────────────────────
+  /transactions/{transactionId}/review:
+    post:
+      tags: [Reviews]
+      operationId: createReview
+      summary: Attribute-based review. Only for completed escrow transactions, one per party.
+      parameters:
+        - $ref: '#/components/parameters/TransactionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [attributes]
+              properties:
+                attributes:
+                  type: array
+                  description: Attributes the reviewer confirms. Omitted attributes are simply not counted.
+                  items: { $ref: '#/components/schemas/ReputationAttribute' }
+                privateNote: { type: string, maxLength: 500, description: Visible to moderators only. }
+      responses:
+        '201':
+          description: Review recorded.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Review' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  # ───────────────────────────── Reports (DSA notice-and-action) ─────────────────────────────
+  /reports:
+    post:
+      tags: [Reports, Compliance]
+      operationId: createReport
+      summary: One-tap report of a listing, message or user.
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [targetType, targetId, reason]
+              properties:
+                targetType: { type: string, enum: [LISTING, MESSAGE, USER, WANTED] }
+                targetId: { $ref: '#/components/schemas/Id' }
+                reason: { $ref: '#/components/schemas/ReportReason' }
+                details: { type: string, maxLength: 2000 }
+      responses:
+        '201':
+          description: Report received; the reporter is notified of the outcome.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Report' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+  /reports/{reportId}:
+    get:
+      tags: [Reports, Compliance]
+      operationId: getReport
+      summary: Status and, once decided, the statement of reasons. Visible to the reporter and the affected user.
+      parameters: [{ $ref: '#/components/parameters/ReportId' }]
+      responses:
+        '200':
+          description: Report.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Report' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Problem' }
+  /reports/{reportId}/appeal:
+    post:
+      tags: [Reports, Compliance]
+      operationId: appealReport
+      summary: Internal complaint against a moderation decision (always reviewed by a human).
+      parameters:
+        - $ref: '#/components/parameters/ReportId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [statement]
+              properties:
+                statement: { type: string, maxLength: 2000 }
+      responses:
+        '202': { description: Appeal queued. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  # ───────────────────────────── Moderation (DSA art. 17 and 20) ─────────────────────────────
+  /moderation-decisions/{decisionId}:
+    get:
+      tags: [Moderation, Compliance]
+      operationId: getModerationDecision
+      summary: Statement of reasons for a decision affecting the caller (rejected listing, removed content, suspension).
+      description: |
+        Referenced from `Listing.moderationDecisionId` and `Me.restriction.decisionId`. Decisions are kept as long as
+        DSA transparency reporting requires.
+      parameters: [{ $ref: '#/components/parameters/DecisionId' }]
+      responses:
+        '200':
+          description: Decision.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ModerationDecision' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Problem' }
+  /moderation-decisions/{decisionId}/appeal:
+    post:
+      tags: [Moderation, Compliance]
+      operationId: appealModerationDecision
+      summary: Internal complaint by the affected user against an automated or human decision (always reviewed by a human).
+      description: |
+        Open for 6 months after the decision. A suspended account can still call this endpoint.
+        `409 APPEAL_ALREADY_OPEN` when an appeal is pending.
+      parameters:
+        - $ref: '#/components/parameters/DecisionId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [statement]
+              properties:
+                statement: { type: string, maxLength: 2000 }
+                mediaIds:
+                  type: array
+                  maxItems: 5
+                  items: { $ref: '#/components/schemas/Id' }
+      responses:
+        '202':
+          description: Appeal queued.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ModerationDecision' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/ValidationFailed' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  # ───────────────────────────── Vehicles ─────────────────────────────
+  /vehicles/vin/{vin}:
+    get:
+      tags: [Vehicles]
+      operationId: decodeVin
+      summary: Decode a VIN and return known mileage readings with a suspicious-mileage flag.
+      parameters:
+        - name: vin
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[A-HJ-NPR-Z0-9]{17}$' }
+      responses:
+        '200':
+          description: VIN report.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VinReport' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        default: { $ref: '#/components/responses/Problem' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Short-lived access token (15 min). Refresh with `/auth/refresh`.
+
+  parameters:
+    Cursor: { name: cursor, in: query, schema: { type: string } }
+    Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+    Lat: { name: lat, in: query, schema: { type: number, minimum: -90, maximum: 90 } }
+    Lng: { name: lng, in: query, schema: { type: number, minimum: -180, maximum: 180 } }
+    LatRequired: { name: lat, in: query, required: true, schema: { type: number, minimum: -90, maximum: 90 } }
+    LngRequired: { name: lng, in: query, required: true, schema: { type: number, minimum: -180, maximum: 180 } }
+    RadiusKm: { name: radiusKm, in: query, schema: { type: number, minimum: 0.5, maximum: 200, default: 10 } }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      description: Fresh UUID per logical call, reused on retries. Kept 24 h. See the info description.
+      schema: { type: string, maxLength: 64 }
+    IdempotencyKeyRequired:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Required on money-moving operations. Fresh UUID per logical call, reused on retries. Kept 24 h.
+      schema: { type: string, maxLength: 64 }
+    StepUpToken:
+      name: X-Step-Up-Token
+      in: header
+      required: true
+      description: Token from `verifyStepUp` or `getStepUp`, valid 10 minutes. Missing or expired -> `403 STEP_UP_REQUIRED`.
+      schema: { type: string }
+    UserId: { name: userId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    CategoryId: { name: categoryId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    UploadId: { name: uploadId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    ListingId: { name: listingId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    PassportId: { name: passportId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    WantedId: { name: wantedId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    ClosetItemId: { name: closetItemId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    ConversationId: { name: conversationId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    OfferId: { name: offerId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    MeetingId: { name: meetingId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    TransactionId: { name: transactionId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    ReportId: { name: reportId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    ChallengeId: { name: challengeId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    SessionId: { name: sessionId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    ExportId: { name: exportId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    DisputeId: { name: disputeId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+    DecisionId: { name: decisionId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+
+  responses:
+    BadRequest:
+      description: Malformed request - unparsable JSON, wrong content type or a bad header (`code` is `BAD_REQUEST`).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthorized:
+      description: Missing, invalid or expired access token (`code` is `UNAUTHORIZED`). Refresh and retry once.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: |
+        Authenticated but not allowed: `FORBIDDEN` (wrong party or not the owner), `STEP_UP_REQUIRED`,
+        `ACCOUNT_RESTRICTED` or `USER_BLOCKED`.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: The resource does not exist or is not visible to the caller (`code` is `NOT_FOUND`).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflict:
+      description: |
+        The resource is not in a state that allows this operation (a specific code, e.g. `ESCROW_NOT_FUNDED`), or an
+        idempotency conflict (`IDEMPOTENCY_KEY_REUSED`, `REQUEST_IN_PROGRESS`).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    ValidationFailed:
+      description: |
+        The request is well formed but invalid (`VALIDATION_FAILED` with field messages in `errors`, or a more
+        specific code from `x-error-codes`).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    RateLimited:
+      description: Too many requests (`code` is `RATE_LIMITED`).
+      headers:
+        Retry-After:
+          description: Seconds to wait before the next attempt.
+          schema: { type: integer, minimum: 0 }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Problem:
+      description: Error (RFC 9457).
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    Id: { type: string, format: uuid }
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, format: uri-reference }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        code:
+          type: string
+          description: |
+            Stable machine-readable code; the full list is `info.x-error-codes`. Codes the onboarding clients act on:
+            `OTP_INVALID`, `RATE_LIMITED`, `VALIDATION_FAILED`, `UNAUTHORIZED`, `REFRESH_TOKEN_INVALID`.
+          examples: [LISTING_MISSING_REQUIRED_SHOTS, ESCROW_NOT_FUNDED, HANDOVER_CODE_EXPIRED]
+        retryAfterSeconds:
+          type: integer
+          minimum: 0
+          description: Present on `429`; same value as the `Retry-After` header.
+        attemptsRemaining:
+          type: integer
+          minimum: 0
+          description: Present on `OTP_INVALID` and `HANDOVER_CODE_INVALID`; wrong codes still accepted.
+        errors:
+          type: object
+          description: Field-level validation messages.
+          additionalProperties:
+            type: array
+            items: { type: string }
+    Money:
+      type: object
+      required: [amountMinor, currency]
+      properties:
+        amountMinor: { type: integer, minimum: 0 }
+        currency: { type: string, enum: [RON, EUR] }
+    GeoPoint:
+      type: object
+      required: [lat, lng]
+      properties:
+        lat: { type: number }
+        lng: { type: number }
+    Place:
+      type: object
+      required: [name, location]
+      properties:
+        name: { type: string }
+        address: { type: string }
+        location: { $ref: '#/components/schemas/GeoPoint' }
+    Rect:
+      type: object
+      required: [x, y, width, height]
+      properties:
+        x: { type: number, minimum: 0, maximum: 1 }
+        y: { type: number, minimum: 0, maximum: 1 }
+        width: { type: number, minimum: 0, maximum: 1 }
+        height: { type: number, minimum: 0, maximum: 1 }
+    Attributes:
+      type: object
+      description: Category-specific attributes (brand, size, storageGb...). Keys are defined by the category.
+      additionalProperties: true
+
+    # ── Auth / user ──
+    InstallationId:
+      type: string
+      format: uuid
+      description: Random id generated on first launch and kept until the app is reinstalled.
+    Attestation:
+      type: object
+      description: App attestation - Play Integrity token on Android, App Attest assertion on iOS.
+      required: [platform, token]
+      properties:
+        platform: { type: string, enum: [ANDROID, IOS] }
+        token: { type: string }
+    KycSession:
+      type: object
+      required: [sessionId, providerUrl]
+      properties:
+        sessionId: { $ref: '#/components/schemas/Id' }
+        providerUrl: { type: string, format: uri }
+    StepUpChallenge:
+      type: object
+      required: [challengeId, method, status, expiresAt]
+      properties:
+        challengeId: { $ref: '#/components/schemas/Id' }
+        method: { type: string, enum: [EMAIL_OTP, KYC] }
+        status: { type: string, enum: [PENDING, COMPLETED, FAILED, EXPIRED] }
+        expiresAt: { type: string, format: date-time, description: Expiry of the challenge itself. }
+        kycSession:
+          description: Present for `KYC`; open it like a `createKycSession` result.
+          oneOf:
+            - $ref: '#/components/schemas/KycSession'
+            - type: 'null'
+        stepUp:
+          description: Present once a `KYC` challenge is `COMPLETED`.
+          oneOf:
+            - $ref: '#/components/schemas/StepUpToken'
+            - type: 'null'
+    StepUpToken:
+      type: object
+      required: [stepUpToken, expiresAt]
+      properties:
+        stepUpToken: { type: string, description: Send as `X-Step-Up-Token`. }
+        expiresAt: { type: string, format: date-time, description: 10 minutes after issue. }
+    Session:
+      type: object
+      required: [id, platform, createdAt, lastSeenAt, current]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        installationLabel: { type: [string, 'null'], description: 'Device model or name reported by the app, e.g. "Pixel 8".' }
+        platform: { type: string, enum: [ANDROID, IOS, UNKNOWN] }
+        createdAt: { type: string, format: date-time }
+        lastSeenAt: { type: string, format: date-time }
+        current: { type: boolean, description: True for the session making the request. }
+    DataExport:
+      type: object
+      required: [exportId, status]
+      properties:
+        exportId: { $ref: '#/components/schemas/Id' }
+        status: { type: string, enum: [QUEUED, BUILDING, READY, EXPIRED, FAILED] }
+        downloadUrl: { type: [string, 'null'], format: uri, description: Signed URL, present when `READY`. }
+        expiresAt: { type: [string, 'null'], format: date-time, description: When `downloadUrl` stops working (24 h after it is ready). }
+    TokenPair:
+      type: object
+      required: [accessToken, refreshToken, expiresInSeconds]
+      properties:
+        accessToken: { type: string }
+        refreshToken: { type: string }
+        expiresInSeconds: { type: integer }
+    AuthSession:
+      allOf:
+        - $ref: '#/components/schemas/TokenPair'
+        - type: object
+          required: [user, isNewUser]
+          properties:
+            user: { $ref: '#/components/schemas/Me' }
+            isNewUser: { type: boolean }
+    VerificationTier:
+      type: string
+      enum: [PHONE, EMAIL, IDENTITY]
+      description: Each tier raises transaction limits.
+    SellerType:
+      type: string
+      enum: [OCCASIONAL, PROFESSIONAL]
+      description: Professional sellers (traders under DSA art. 30) must provide traceability data and are labelled.
+    ReputationAttribute:
+      type: string
+      enum: [PUNCTUAL, AS_DESCRIBED, RESPONDS_FAST, CAREFUL_PACKAGING, FAIR_NEGOTIATION]
+    Badge:
+      type: object
+      required: [attribute, confirmations]
+      description: Shown only above a minimum number of confirmations. Never averaged.
+      properties:
+        attribute: { $ref: '#/components/schemas/ReputationAttribute' }
+        confirmations: { type: integer }
+    PublicUser:
+      type: object
+      required: [id, displayName, verificationTier, sellerType, badges, memberSince]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        displayName: { type: string, description: 'For the caller''s own profile (`Me`), an empty string until onboarding sets it.' }
+        avatarUrl: { type: [string, 'null'], format: uri }
+        city: { type: [string, 'null'], description: Derived by the server from the home area; read-only. }
+        verificationTier: { $ref: '#/components/schemas/VerificationTier' }
+        sellerType: { $ref: '#/components/schemas/SellerType' }
+        badges:
+          type: array
+          items: { $ref: '#/components/schemas/Badge' }
+        completedTransactions: { type: integer }
+        memberSince: { type: string, format: date }
+        traderInfo:
+          description: Present only for professional sellers (DSA traceability).
+          type: [object, 'null']
+          properties:
+            legalName: { type: string }
+            registrationNumber: { type: string }
+            address: { type: string }
+            contactEmail: { type: string, format: email }
+    Me:
+      allOf:
+        - $ref: '#/components/schemas/PublicUser'
+        - type: object
+          required: [phone, locale, currency, limits, onboardingCompleted]
+          properties:
+            phone: { type: string }
+            email: { type: [string, 'null'], format: email }
+            emailVerified: { type: boolean }
+            locale: { type: string, enum: [ro, en] }
+            currency: { type: string, enum: [RON, EUR] }
+            homeLocation:
+              description: Home area, already rounded on the device. Private.
+              oneOf:
+                - $ref: '#/components/schemas/GeoPoint'
+                - type: 'null'
+            limits:
+              type: object
+              required: [maxTransaction, monthlyVolume]
+              properties:
+                maxTransaction: { $ref: '#/components/schemas/Money' }
+                monthlyVolume: { $ref: '#/components/schemas/Money' }
+            onboardingCompleted: { type: boolean }
+            interestCategoryIds:
+              type: array
+              items: { $ref: '#/components/schemas/Id' }
+            ageConfirmed: { type: boolean, description: The user confirmed being 18 or older. }
+            restriction:
+              description: |
+                Present while the account is restricted. `SUSPENDED`: a moderation decision (appeal it through
+                `decisionId`). `DORMANT_NEW_DEVICE`: an account unused for 12 months signed into on a new installation
+                by SMS code alone; payouts and past conversations stay locked until step-up succeeds.
+              type: [object, 'null']
+              required: [reason]
+              properties:
+                reason: { type: string, enum: [SUSPENDED, DORMANT_NEW_DEVICE] }
+                decisionId: { type: [string, 'null'], format: uuid }
+                until: { type: [string, 'null'], format: date-time, description: Null for an indefinite restriction. }
+            deletionScheduledFor:
+              type: [string, 'null']
+              format: date-time
+              description: Set while a deletion is pending; cancel with `cancelDeletion` before this time.
+    MeUpdate:
+      type: object
+      description: Omitted fields are unchanged; `null` clears `homeLocation` and `avatarMediaId`.
+      properties:
+        displayName: { type: string, minLength: 2, maxLength: 40 }
+        avatarMediaId: { type: [string, 'null'], format: uuid }
+        locale: { type: string, enum: [ro, en] }
+        currency: { type: string, enum: [RON, EUR] }
+        homeLocation:
+          description: Home area, rounded on the device before upload.
+          oneOf:
+            - $ref: '#/components/schemas/GeoPoint'
+            - type: 'null'
+        interestCategoryIds:
+          type: array
+          items: { $ref: '#/components/schemas/Id' }
+        ageConfirmed:
+          const: true
+          description: The user confirms being 18 or older (minimum age). Required before `onboardingCompleted` from API 0.2.
+        onboardingCompleted: { type: boolean }
+    ConsentPurpose:
+      type: string
+      enum: [TERMS, PRIVACY, MARKETING, ANALYTICS, LOCATION, AI_PHOTO_PROCESSING]
+    Consent:
+      type: object
+      required: [purpose, granted, policyVersion, updatedAt]
+      properties:
+        purpose: { $ref: '#/components/schemas/ConsentPurpose' }
+        granted: { type: boolean }
+        policyVersion: { type: string }
+        updatedAt: { type: string, format: date-time }
+    NotificationPreferences:
+      type: object
+      description: One switch per push topic.
+      properties:
+        messages: { type: boolean }
+        offers: { type: boolean }
+        transactions: { type: boolean }
+        wantedMatches: { type: boolean }
+        closetAlerts: { type: boolean }
+        priceDrops: { type: boolean }
+        collections: { type: boolean }
+        quietHours:
+          type: [object, 'null']
+          description: No push between `from` and `to` (local time in `timeZone`); may span midnight.
+          required: [from, to, timeZone]
+          properties:
+            from: { type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$', examples: ['22:00'] }
+            to: { type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$', examples: ['08:00'] }
+            timeZone: { type: string, description: IANA time zone., examples: [Europe/Bucharest] }
+    PayoutAccount:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [NOT_STARTED, PENDING, ACTIVE, RESTRICTED] }
+        provider: { type: string, enum: [STRIPE, NETOPIA] }
+        requirementsDue:
+          type: array
+          items: { type: string }
+    TaxProfile:
+      type: object
+      required: [required, salesCountThisYear, salesTotalThisYear]
+      properties:
+        required: { type: boolean }
+        salesCountThisYear: { type: integer }
+        salesTotalThisYear: { $ref: '#/components/schemas/Money' }
+        submitted: { type: boolean }
+    TaxProfileInput:
+      type: object
+      required: [legalName, taxIdentificationNumber, dateOfBirth, address, countryOfResidence]
+      properties:
+        legalName: { type: string }
+        taxIdentificationNumber: { type: string, description: CNP for Romanian residents. Stored encrypted. }
+        dateOfBirth: { type: string, format: date }
+        address: { type: string }
+        countryOfResidence: { type: string, minLength: 2, maxLength: 2 }
+
+    # ── Catalog ──
+    Category:
+      type: object
+      required: [id, slug, name]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        parentId: { type: [string, 'null'], format: uuid }
+        slug: { type: string }
+        name: { type: string }
+        iconKey: { type: string }
+        isVehicle: { type: boolean }
+    ConditionGrade:
+      type: integer
+      minimum: 1
+      maximum: 5
+      description: 5 = new / unused, 4 = like new, 3 = good, 2 = visible wear, 1 = for parts or repair.
+    CaptureGuide:
+      type: object
+      required: [categoryId, version, shots, conditionCriteria]
+      properties:
+        categoryId: { $ref: '#/components/schemas/Id' }
+        version: { type: integer }
+        shots:
+          type: array
+          items:
+            type: object
+            required: [key, title, hint, required]
+            properties:
+              key: { type: string, examples: [screen_on, battery_health, label, defects] }
+              title: { type: string }
+              hint: { type: string }
+              required: { type: boolean }
+              overlay: { type: string, enum: [NONE, PHONE_FRONT, PHONE_BACK, GARMENT_FLAT, LABEL, RULER], default: NONE }
+        conditionCriteria:
+          type: array
+          description: Yes/no checks; the grade is derived from the answers, not self-assessed.
+          items:
+            type: object
+            required: [key, question]
+            properties:
+              key: { type: string }
+              question: { type: string }
+              maxGradeIfNo: { $ref: '#/components/schemas/ConditionGrade' }
+    SafeSpot:
+      type: object
+      required: [id, place, type]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        place: { $ref: '#/components/schemas/Place' }
+        type: { type: string, enum: [POLICE_STATION, MALL, FUEL_STATION, PARCEL_LOCKER, TRANSIT_HUB] }
+        openNow: { type: [boolean, 'null'] }
+        hasCctv: { type: boolean }
+    Home:
+      type: object
+      required: [nearbyToday, collections, matches]
+      properties:
+        nearbyToday:
+          type: array
+          maxItems: 30
+          items: { $ref: '#/components/schemas/ListingSummary' }
+        collections:
+          type: array
+          maxItems: 6
+          items:
+            type: object
+            required: [id, title, items]
+            properties:
+              id: { $ref: '#/components/schemas/Id' }
+              title: { type: string }
+              subtitle: { type: string }
+              items:
+                type: array
+                maxItems: 12
+                items: { $ref: '#/components/schemas/ListingSummary' }
+        matches:
+          type: array
+          maxItems: 10
+          items: { $ref: '#/components/schemas/Match' }
+
+    # ── Media ──
+    UploadSession:
+      type: object
+      required: [id, blockUrlTemplate, blockSizeBytes, receivedBlockIds, expiresAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        blockUrlTemplate: { type: string, description: 'Pre-signed URL containing `{blockId}`.' }
+        blockSizeBytes: { type: integer }
+        receivedBlockIds:
+          type: array
+          items: { type: string }
+        expiresAt: { type: string, format: date-time }
+    Media:
+      type: object
+      required: [id, url, status]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        url: { type: string, format: uri }
+        thumbnailUrl: { type: string, format: uri }
+        width: { type: integer }
+        height: { type: integer }
+        shotKey: { type: [string, 'null'] }
+        status: { type: string, enum: [PROCESSING, READY, REJECTED] }
+
+    # ── Listings ──
+    ListingKind: { type: string, enum: [SINGLE, BUNDLE] }
+    ListingStatus:
+      type: string
+      enum: [DRAFT, IN_REVIEW, ACTIVE, RESERVED, SOLD, WITHDRAWN, REJECTED]
+    AutoPriceDrop:
+      type: object
+      required: [percentPerStep, intervalDays, floor]
+      properties:
+        percentPerStep: { type: integer, minimum: 1, maximum: 30 }
+        intervalDays: { type: integer, minimum: 1, maximum: 30, default: 7 }
+        floor: { $ref: '#/components/schemas/Money' }
+        nextDropAt: { type: [string, 'null'], format: date-time, readOnly: true }
+    BundleItem:
+      type: object
+      required: [title, price]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        title: { type: string }
+        price: { $ref: '#/components/schemas/Money' }
+        mediaId: { $ref: '#/components/schemas/Id' }
+        condition: { $ref: '#/components/schemas/ConditionGrade' }
+        sold: { type: boolean, readOnly: true }
+    ListingInput:
+      type: object
+      description: All fields optional on a draft; `publishListing` enforces completeness.
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        kind: { $ref: '#/components/schemas/ListingKind' }
+        categoryId: { $ref: '#/components/schemas/Id' }
+        title: { type: string, maxLength: 80 }
+        description: { type: string, maxLength: 4000 }
+        attributes: { $ref: '#/components/schemas/Attributes' }
+        price:
+          description: RON only in the MVP (`422 CURRENCY_NOT_SUPPORTED`).
+          $ref: '#/components/schemas/Money'
+        conditionAnswers:
+          type: object
+          description: Answers to the capture guide's condition criteria (key -> yes/no).
+          additionalProperties: { type: boolean }
+        captureGuideVersion: { type: integer }
+        mediaIds:
+          type: array
+          maxItems: 12
+          items: { $ref: '#/components/schemas/Id' }
+        location:
+          description: |
+            Exact pick-up point. Stored only to suggest meeting places and returned to nobody but the seller; the
+            public point (`approximateLocation`) is derived from it as the centre of a 300 m grid cell (1 km where
+            the locality has under 10,000 inhabitants).
+          $ref: '#/components/schemas/GeoPoint'
+        acceptsBarter: { type: boolean }
+        barterWishes: { type: string, maxLength: 200 }
+        fulfilmentOptions:
+          type: array
+          items: { $ref: '#/components/schemas/Fulfilment' }
+        autoPriceDrop: { $ref: '#/components/schemas/AutoPriceDrop' }
+        passport: { $ref: '#/components/schemas/ItemPassportInput' }
+        bundleItems:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/BundleItem' }
+        bundleDiscountTiers:
+          type: array
+          items:
+            type: object
+            required: [minItems, percent]
+            properties:
+              minItems: { type: integer, minimum: 2 }
+              percent: { type: integer, minimum: 1, maximum: 80 }
+        vehicle: { $ref: '#/components/schemas/VehicleDetails' }
+    ListingSummary:
+      type: object
+      required: [id, kind, title, price, status, approximateLocation]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        kind: { $ref: '#/components/schemas/ListingKind' }
+        title: { type: string }
+        price: { $ref: '#/components/schemas/Money' }
+        originalPrice:
+          description: Set when an automatic price drop has been applied.
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+        condition: { $ref: '#/components/schemas/ConditionGrade' }
+        coverUrl: { type: string, format: uri }
+        status: { $ref: '#/components/schemas/ListingStatus' }
+        approximateLocation:
+          description: |
+            Public point: centre of a 300 m grid cell (1 km where the locality has under 10,000 inhabitants).
+            The exact point is never exposed.
+          $ref: '#/components/schemas/GeoPoint'
+        distanceKm:
+          type: [number, 'null']
+          description: From the search point to the public point, rounded to 0.5 km, minimum 1 km. Null without a search point.
+        acceptsBarter: { type: boolean }
+        hasPassport: { type: boolean }
+        saved: { type: boolean }
+        updatedAt: { type: string, format: date-time }
+    Listing:
+      allOf:
+        - $ref: '#/components/schemas/ListingSummary'
+        - type: object
+          required: [seller, media, createdAt]
+          properties:
+            categoryId: { $ref: '#/components/schemas/Id' }
+            description: { type: string }
+            attributes: { $ref: '#/components/schemas/Attributes' }
+            seller: { $ref: '#/components/schemas/PublicUser' }
+            media:
+              type: array
+              items: { $ref: '#/components/schemas/Media' }
+            missingRequiredShots:
+              type: array
+              description: Draft only - shot keys still needed before publishing.
+              items: { type: string }
+            barterWishes: { type: [string, 'null'] }
+            fulfilmentOptions:
+              type: array
+              items: { $ref: '#/components/schemas/Fulfilment' }
+            autoPriceDrop:
+              oneOf:
+                - $ref: '#/components/schemas/AutoPriceDrop'
+                - type: 'null'
+            passportId: { type: [string, 'null'], format: uuid }
+            passportSummary:
+              type: [object, 'null']
+              properties:
+                purchaseYear: { type: [integer, 'null'] }
+                ownerCount: { type: integer }
+                hasReceipt: { type: boolean }
+                repairCount: { type: integer }
+            bundleItems:
+              type: array
+              items: { $ref: '#/components/schemas/BundleItem' }
+            vehicle:
+              oneOf:
+                - $ref: '#/components/schemas/VehicleDetails'
+                - type: 'null'
+            moderationNote: { type: [string, 'null'], description: Owner only - why the listing is in review or rejected. }
+            moderationDecisionId:
+              type: [string, 'null']
+              format: uuid
+              description: Owner only, when `REJECTED` - the decision to read (`getModerationDecision`) and appeal.
+            location:
+              description: Owner only - the exact point given in `ListingInput.location`.
+              oneOf:
+                - $ref: '#/components/schemas/GeoPoint'
+                - type: 'null'
+            draftExpiresAt:
+              type: [string, 'null']
+              format: date-time
+              description: Owner only, for drafts - deleted at this time unless edited (30 days after the last edit).
+            createdAt: { type: string, format: date-time }
+    ListingPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ListingSummary' }
+        nextCursor: { type: [string, 'null'], description: Null at the end, and after 1,000 results for searches. }
+        totalEstimate: { type: integer }
+    PublicUserPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/PublicUser' }
+        nextCursor: { type: [string, 'null'] }
+    ListingSuggestion:
+      type: object
+      required: [confidence]
+      properties:
+        title: { type: string }
+        categoryId: { $ref: '#/components/schemas/Id' }
+        description: { type: string }
+        attributes: { $ref: '#/components/schemas/Attributes' }
+        confidence: { type: number, minimum: 0, maximum: 1 }
+    PriceEstimate:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [OK, INSUFFICIENT_DATA] }
+        low: { $ref: '#/components/schemas/Money' }
+        median: { $ref: '#/components/schemas/Money' }
+        high: { $ref: '#/components/schemas/Money' }
+        sampleSize: { type: integer }
+        periodDays: { type: integer }
+
+    # ── Passport ──
+    ItemPassportInput:
+      type: object
+      properties:
+        purchaseYear: { type: integer, minimum: 1950 }
+        purchasePrice: { $ref: '#/components/schemas/Money' }
+        receiptMediaId: { $ref: '#/components/schemas/Id' }
+        sellingReason: { type: string, enum: [UPGRADE, NOT_USED, MOVING, GIFT_UNWANTED, WRONG_SIZE, OTHER] }
+        sellingReasonNote: { type: string, maxLength: 200 }
+        serialNumberLast4: { type: string, maxLength: 4 }
+    PassportEvent:
+      type: object
+      required: [id, type, occurredOn]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        type: { type: string, enum: [CREATED, REPAIR, SERVICE, NOTE, OWNERSHIP_TRANSFER] }
+        occurredOn: { type: string, format: date }
+        description: { type: [string, 'null'] }
+        media:
+          type: array
+          items: { $ref: '#/components/schemas/Media' }
+        verified: { type: boolean, description: True for system-written events (e.g. in-app ownership transfer). }
+    ItemPassport:
+      type: object
+      description: |
+        Public view of a passport. Fields that identify the item or its owner (`serialNumberLast4`, purchase price,
+        receipt) are only in `ownerOnly`, returned to the current owner.
+      required: [id, ownerCount, events]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        ownerCount: { type: integer, minimum: 1 }
+        isCurrentOwner: { type: boolean }
+        purchaseYear: { type: [integer, 'null'] }
+        sellingReason: { type: [string, 'null'], enum: [UPGRADE, NOT_USED, MOVING, GIFT_UNWANTED, WRONG_SIZE, OTHER, null] }
+        sellingReasonNote: { type: [string, 'null'] }
+        hasReceipt: { type: boolean }
+        events:
+          type: array
+          items: { $ref: '#/components/schemas/PassportEvent' }
+        ownerOnly:
+          description: Present only when the caller is the current owner.
+          type: [object, 'null']
+          properties:
+            serialNumberLast4: { type: [string, 'null'], maxLength: 4 }
+            purchasePrice:
+              oneOf:
+                - $ref: '#/components/schemas/Money'
+                - type: 'null'
+            receiptMediaId: { type: [string, 'null'], format: uuid }
+            receipt:
+              description: The receipt with sensitive areas already redacted.
+              oneOf:
+                - $ref: '#/components/schemas/Media'
+                - type: 'null'
+
+    # ── Wanted / closet / matches ──
+    WantedInput:
+      type: object
+      required: [categoryId, title]
+      properties:
+        categoryId: { $ref: '#/components/schemas/Id' }
+        title: { type: string, maxLength: 80 }
+        description: { type: string, maxLength: 1000 }
+        attributes: { $ref: '#/components/schemas/Attributes' }
+        budgetMax: { $ref: '#/components/schemas/Money' }
+        minCondition: { $ref: '#/components/schemas/ConditionGrade' }
+        location:
+          description: |
+            The requester's exact point. Never returned to other users: they see `approximateLocation`, derived like a
+            listing's public point.
+          $ref: '#/components/schemas/GeoPoint'
+        radiusKm: { type: number, minimum: 0.5, maximum: 200 }
+        acceptsShipping: { type: boolean }
+    Wanted:
+      type: object
+      description: |
+        A buyer's request. Sellers answer it with a listing: an item from the closet is listed first, then the seller
+        opens a conversation with both `listingId` and `wantedId` and the offer is bound to that listing.
+      required: [id, categoryId, title, requester, status, approximateLocation, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        categoryId: { $ref: '#/components/schemas/Id' }
+        title: { type: string }
+        description: { type: [string, 'null'] }
+        attributes: { $ref: '#/components/schemas/Attributes' }
+        budgetMax:
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+        minCondition: { $ref: '#/components/schemas/ConditionGrade' }
+        approximateLocation:
+          description: Public point, rounded like a listing's (300 m or 1 km grid cell centre).
+          $ref: '#/components/schemas/GeoPoint'
+        distanceKm:
+          type: [number, 'null']
+          description: From the search point to the public point, rounded to 0.5 km, minimum 1 km.
+        radiusKm: { type: [number, 'null'] }
+        acceptsShipping: { type: boolean }
+        requester: { $ref: '#/components/schemas/PublicUser' }
+        status: { type: string, enum: [OPEN, FULFILLED, CLOSED, EXPIRED] }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time, description: 60 days after creation by default. }
+        ownerOnly:
+          description: Returned by `getWanted` (and `createWanted` / `updateWanted`) only to the requester.
+          type: [object, 'null']
+          properties:
+            location: { $ref: '#/components/schemas/GeoPoint' }
+    WantedPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Wanted' }
+        nextCursor: { type: [string, 'null'] }
+    ClosetItemInput:
+      type: object
+      properties:
+        categoryId: { $ref: '#/components/schemas/Id' }
+        title: { type: string, maxLength: 80 }
+        attributes: { $ref: '#/components/schemas/Attributes' }
+        mediaIds:
+          type: array
+          items: { $ref: '#/components/schemas/Id' }
+        condition: { $ref: '#/components/schemas/ConditionGrade' }
+        passport: { $ref: '#/components/schemas/ItemPassportInput' }
+        alertOnWanted: { type: boolean, default: true }
+        alertPriceAbove: { $ref: '#/components/schemas/Money' }
+    ClosetItem:
+      allOf:
+        - $ref: '#/components/schemas/ClosetItemInput'
+        - type: object
+          required: [id, passportId, createdAt]
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            passportId: { $ref: '#/components/schemas/Id' }
+            media:
+              type: array
+              items: { $ref: '#/components/schemas/Media' }
+            marketEstimate:
+              oneOf:
+                - $ref: '#/components/schemas/PriceEstimate'
+                - type: 'null'
+            activeListingId: { type: [string, 'null'], format: uuid }
+            createdAt: { type: string, format: date-time }
+    ClosetItemPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ClosetItem' }
+        nextCursor: { type: [string, 'null'] }
+    Match:
+      type: object
+      required: [id, wanted, score, createdAt]
+      description: A wanted request paired with one of my listings or closet items (or, for buyers, a listing paired with my request).
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        wanted: { $ref: '#/components/schemas/Wanted' }
+        listing:
+          oneOf:
+            - $ref: '#/components/schemas/ListingSummary'
+            - type: 'null'
+        closetItemId: { type: [string, 'null'], format: uuid }
+        score: { type: number, minimum: 0, maximum: 1 }
+        createdAt: { type: string, format: date-time }
+
+    MatchPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Match' }
+        nextCursor: { type: [string, 'null'] }
+
+    # ── Chat / offers / meetings ──
+    ConversationPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Conversation' }
+        nextCursor: { type: [string, 'null'] }
+    MessagePage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Message' }
+        nextCursor: { type: [string, 'null'] }
+    Conversation:
+      type: object
+      required: [id, counterpart, contactUnlocked, unreadCount, updatedAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        counterpart: { $ref: '#/components/schemas/PublicUser' }
+        listing:
+          oneOf:
+            - $ref: '#/components/schemas/ListingSummary'
+            - type: 'null'
+        wantedId: { type: [string, 'null'], format: uuid }
+        lastMessage:
+          oneOf:
+            - $ref: '#/components/schemas/Message'
+            - type: 'null'
+        unreadCount: { type: integer }
+        contactUnlocked: { type: boolean, description: True after a confirmed transaction; masking is lifted. }
+        activeTransactionId: { type: [string, 'null'], format: uuid }
+        updatedAt: { type: string, format: date-time }
+    Message:
+      type: object
+      required: [id, conversationId, senderId, type, sentAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        conversationId: { $ref: '#/components/schemas/Id' }
+        clientMessageId: { type: [string, 'null'] }
+        senderId: { $ref: '#/components/schemas/Id' }
+        type: { type: string, enum: [TEXT, IMAGE, OFFER, MEETING, SYSTEM] }
+        text: { type: [string, 'null'], description: Already masked when applicable. }
+        maskedSpans:
+          type: array
+          description: Ranges of `text` replaced by the server, so clients can render an explanation chip.
+          items:
+            type: object
+            required: [start, length, kind]
+            properties:
+              start: { type: integer }
+              length: { type: integer }
+              kind: { type: string, enum: [LINK, PHONE, IBAN, EMAIL] }
+        safetyNotice:
+          type: [object, 'null']
+          description: Contextual scam warning shown next to this message.
+          properties:
+            pattern: { type: string, enum: [FAKE_COURIER_LINK, PAYMENT_OUTSIDE_APP, ADVANCE_PAYMENT, OFF_PLATFORM_CONTACT] }
+            title: { type: string }
+            body: { type: string }
+        media:
+          oneOf:
+            - $ref: '#/components/schemas/Media'
+            - type: 'null'
+        offerId: { type: [string, 'null'], format: uuid }
+        meetingId: { type: [string, 'null'], format: uuid }
+        sentAt: { type: string, format: date-time }
+        readAt: { type: [string, 'null'], format: date-time }
+    OfferInput:
+      type: object
+      description: |
+        At least one of `cash` or a non-empty `barterItems` is required. Cash direction is given by `cashPayer`;
+        cash is RON only in the MVP.
+      anyOf:
+        - required: [cash]
+        - required: [barterItems]
+          properties:
+            barterItems: { minItems: 1 }
+      properties:
+        cash: { $ref: '#/components/schemas/Money' }
+        cashPayer: { type: string, enum: [BUYER, SELLER], default: BUYER }
+        barterItems:
+          type: array
+          maxItems: 5
+          items:
+            type: object
+            description: Exactly one of `listingId` or `closetItemId`.
+            oneOf:
+              - required: [listingId]
+              - required: [closetItemId]
+            properties:
+              listingId: { $ref: '#/components/schemas/Id' }
+              closetItemId: { $ref: '#/components/schemas/Id' }
+        bundleQuoteId: { $ref: '#/components/schemas/Id' }
+        note: { type: string, maxLength: 300 }
+    Offer:
+      description: |
+        Offers are always bound to a listing (`listingId`). Answering a wanted request with an item means listing it
+        first. A PENDING offer can be withdrawn by its author (`withdrawOffer`).
+      allOf:
+        - $ref: '#/components/schemas/OfferInput'
+        - type: object
+          required: [id, conversationId, listingId, fromUserId, status, expiresAt]
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            conversationId: { $ref: '#/components/schemas/Id' }
+            listingId: { $ref: '#/components/schemas/Id' }
+            fromUserId: { $ref: '#/components/schemas/Id' }
+            status: { type: string, enum: [PENDING, ACCEPTED, DECLINED, COUNTERED, EXPIRED, WITHDRAWN] }
+            counterOfOfferId: { type: [string, 'null'], format: uuid }
+            barterPreview:
+              type: array
+              items: { $ref: '#/components/schemas/ListingSummary' }
+            transactionId: { type: [string, 'null'], format: uuid }
+            expiresAt: { type: string, format: date-time }
+    LiveLocation:
+      type: object
+      required: [sharerFirstName, expiresAt]
+      properties:
+        sharerFirstName: { type: string }
+        position:
+          type: [object, 'null']
+          description: Last uploaded position; null until the first one arrives.
+          required: [lat, lng]
+          properties:
+            lat: { type: number }
+            lng: { type: number }
+            accuracyMeters: { type: [number, 'null'] }
+        updatedAt: { type: [string, 'null'], format: date-time }
+        expiresAt: { type: string, format: date-time }
+    Meeting:
+      type: object
+      required: [id, conversationId, startsAt, place, status]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        conversationId: { $ref: '#/components/schemas/Id' }
+        proposedByUserId: { $ref: '#/components/schemas/Id' }
+        startsAt: { type: string, format: date-time }
+        place: { $ref: '#/components/schemas/Place' }
+        safeSpotId: { type: [string, 'null'], format: uuid }
+        status: { type: string, enum: [PROPOSED, CONFIRMED, DECLINED, CANCELLED, DONE] }
+
+    # ── Transactions / escrow ──
+    Fulfilment: { type: string, enum: [MEETUP, COURIER] }
+    EscrowStatus:
+      type: string
+      enum: [NONE, AWAITING_PAYMENT, FUNDED, RELEASED, REFUNDED, FROZEN]
+      description: |
+        NONE is used for pure barter with no cash difference. FUNDED lasts until the payout is released, i.e. through
+        the post-handover dispute window.
+    Escrow:
+      type: object
+      required: [status]
+      properties:
+        status: { $ref: '#/components/schemas/EscrowStatus' }
+        amount: { $ref: '#/components/schemas/Money' }
+        platformFee: { $ref: '#/components/schemas/Money' }
+        sellerPayout: { $ref: '#/components/schemas/Money' }
+        fundedAt: { type: [string, 'null'], format: date-time }
+        expiresAt:
+          type: [string, 'null']
+          format: date-time
+          description: |
+            MEETUP while `FUNDED` and not handed over: the escrow is refunded automatically at this time - 7 days after
+            payment, or 48 h after the confirmed meeting time if that is later.
+        autoReleaseAt:
+          type: [string, 'null']
+          format: date-time
+          description: |
+            When the seller payout is released if no dispute is open: 24 h after a MEETUP handover, 48 h after a
+            COURIER delivery. New sellers (first 30 days or first 5 transactions) wait 72 h instead.
+        releasedAt: { type: [string, 'null'], format: date-time }
+    Transaction:
+      type: object
+      required: [id, listing, buyer, seller, status, escrow, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        offerId: { $ref: '#/components/schemas/Id' }
+        conversationId: { $ref: '#/components/schemas/Id' }
+        listing: { $ref: '#/components/schemas/ListingSummary' }
+        barterItems:
+          type: array
+          items: { $ref: '#/components/schemas/ListingSummary' }
+        buyer: { $ref: '#/components/schemas/PublicUser' }
+        seller: { $ref: '#/components/schemas/PublicUser' }
+        myRole: { type: string, enum: [BUYER, SELLER] }
+        fulfilment:
+          oneOf:
+            - $ref: '#/components/schemas/Fulfilment'
+            - type: 'null'
+        status:
+          type: string
+          enum: [AWAITING_PAYMENT, AGREED, PAID, SHIPPED, DELIVERED, COMPLETED, CANCELLED, DISPUTED, REFUNDED]
+          description: |
+            `AGREED`: offer accepted with nothing to pay (barter, escrow `NONE`); completes through the QR handover.
+            See the state machine and the cancellation matrix in docs/03.
+        escrow: { $ref: '#/components/schemas/Escrow' }
+        disputeId: { type: [string, 'null'], format: uuid }
+        meeting:
+          oneOf:
+            - $ref: '#/components/schemas/Meeting'
+            - type: 'null'
+        shipment:
+          type: [object, 'null']
+          properties:
+            carrier: { type: string }
+            trackingNumber: { type: string }
+            deliveredAt: { type: [string, 'null'], format: date-time }
+        canReview: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        completedAt: { type: [string, 'null'], format: date-time }
+    TransactionPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Transaction' }
+        nextCursor: { type: [string, 'null'] }
+    DisputeReason:
+      type: string
+      enum: [NOT_RECEIVED, NOT_AS_DESCRIBED, DAMAGED, OTHER]
+    DisputeEvidenceInput:
+      type: object
+      description: Text, photos or both.
+      anyOf:
+        - required: [text]
+        - required: [mediaIds]
+      properties:
+        text: { type: string, minLength: 1, maxLength: 2000 }
+        mediaIds:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items: { $ref: '#/components/schemas/Id' }
+    Dispute:
+      type: object
+      required: [id, transactionId, openedBy, reason, status, evidence, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        transactionId: { $ref: '#/components/schemas/Id' }
+        openedBy: { type: string, enum: [BUYER, SELLER] }
+        reason: { $ref: '#/components/schemas/DisputeReason' }
+        status: { type: string, enum: [OPEN, AWAITING_RESPONSE, UNDER_REVIEW, RESOLVED] }
+        evidence:
+          type: array
+          description: Statements and photos from both parties, oldest first. The opening statement is the first item.
+          items:
+            type: object
+            required: [id, submittedBy, kind, createdAt]
+            properties:
+              id: { $ref: '#/components/schemas/Id' }
+              submittedBy: { type: string, enum: [BUYER, SELLER] }
+              kind: { type: string, enum: [OPENING, RESPONSE, EVIDENCE] }
+              text: { type: [string, 'null'] }
+              media:
+                type: array
+                items: { $ref: '#/components/schemas/Media' }
+              createdAt: { type: string, format: date-time }
+        responseDueAt: { type: [string, 'null'], format: date-time, description: Deadline for the counterparty's response. }
+        resolution:
+          type: [object, 'null']
+          required: [outcome, decidedAt]
+          properties:
+            outcome: { type: string, enum: [FULL_REFUND, PARTIAL_REFUND, RELEASE_TO_SELLER] }
+            refundAmount:
+              oneOf:
+                - $ref: '#/components/schemas/Money'
+                - type: 'null'
+            decidedAt: { type: string, format: date-time }
+            note: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+    PaymentSheet:
+      type: object
+      required: [provider, amount]
+      properties:
+        provider: { type: string, enum: [STRIPE, NETOPIA] }
+        amount: { $ref: '#/components/schemas/Money' }
+        platformFee: { $ref: '#/components/schemas/Money' }
+        stripe:
+          type: [object, 'null']
+          description: Parameters for the Stripe PaymentSheet SDK.
+          properties:
+            publishableKey: { type: string }
+            paymentIntentClientSecret: { type: string }
+            customerId: { type: string }
+            ephemeralKeySecret: { type: string }
+        redirectUrl:
+          type: [string, 'null']
+          format: uri
+          description: For redirect-based providers (e.g. Netopia).
+
+    # ── Reviews / reports ──
+    Review:
+      type: object
+      required: [id, transactionId, attributes, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        transactionId: { $ref: '#/components/schemas/Id' }
+        attributes:
+          type: array
+          items: { $ref: '#/components/schemas/ReputationAttribute' }
+        createdAt: { type: string, format: date-time }
+    ReportReason:
+      type: string
+      enum: [SCAM, COUNTERFEIT, PROHIBITED_ITEM, ILLEGAL_CONTENT, HARASSMENT, MISLEADING, UNDECLARED_TRADER, OTHER]
+    Report:
+      type: object
+      required: [id, targetType, targetId, reason, status, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        targetType: { type: string, enum: [LISTING, MESSAGE, USER, WANTED] }
+        targetId: { $ref: '#/components/schemas/Id' }
+        reason: { $ref: '#/components/schemas/ReportReason' }
+        status: { type: string, enum: [RECEIVED, IN_REVIEW, ACTION_TAKEN, NO_ACTION, APPEALED] }
+        statementOfReasons:
+          type: [object, 'null']
+          description: DSA art. 17 statement, sent to the affected user.
+          properties:
+            decision: { type: string, enum: [REMOVED, RESTRICTED, ACCOUNT_SUSPENDED, NONE] }
+            legalOrTermsGround: { type: string }
+            explanation: { type: string }
+            automated: { type: boolean }
+            decidedAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+
+    ModerationDecision:
+      type: object
+      description: DSA art. 17 statement of reasons, with the state of the internal complaint (art. 20), if any.
+      required: [id, targetType, targetId, decision, explanation, automated, decidedAt]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        targetType: { type: string, enum: [LISTING, MESSAGE, USER, WANTED] }
+        targetId: { $ref: '#/components/schemas/Id' }
+        decision: { type: string, enum: [REJECTED, REMOVED, RESTRICTED, ACCOUNT_SUSPENDED] }
+        legalOrTermsGround: { type: string }
+        explanation: { type: string }
+        automated: { type: boolean }
+        decidedAt: { type: string, format: date-time }
+        until: { type: [string, 'null'], format: date-time, description: End of a temporary restriction or suspension. }
+        appealDeadline: { type: string, format: date-time }
+        appeal:
+          type: [object, 'null']
+          properties:
+            status: { type: string, enum: [PENDING, UPHELD, REVERSED] }
+            submittedAt: { type: string, format: date-time }
+            decidedAt: { type: [string, 'null'], format: date-time }
+            explanation: { type: [string, 'null'] }
+
+    # ── Vehicles ──
+    VehicleDetails:
+      type: object
+      properties:
+        vin: { type: string }
+        make: { type: string }
+        model: { type: string }
+        year: { type: integer }
+        mileageKm: { type: integer }
+        fuel: { type: string, enum: [PETROL, DIESEL, HYBRID, ELECTRIC, LPG] }
+        itpValidUntil: { type: [string, 'null'], format: date }
+        documentMediaIds:
+          type: array
+          items: { $ref: '#/components/schemas/Id' }
+    VinReport:
+      type: object
+      required: [vin, valid, mileageSuspicious]
+      properties:
+        vin: { type: string }
+        valid: { type: boolean }
+        make: { type: [string, 'null'] }
+        model: { type: [string, 'null'] }
+        year: { type: [integer, 'null'] }
+        mileageReadings:
+          type: array
+          items:
+            type: object
+            required: [date, km, source]
+            properties:
+              date: { type: string, format: date }
+              km: { type: integer }
+              source: { type: string, enum: [PASSPORT, LISTING, EXTERNAL] }
+        mileageSuspicious: { type: boolean }
+        mileageNote: { type: [string, 'null'] }

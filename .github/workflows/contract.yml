@@ -1,0 +1,31 @@
+name: Contract
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: contract-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contract:
+    name: OpenAPI, fixtures and shared files
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install checker dependencies
+        run: pip install pyyaml jsonschema
+
+      - name: OpenAPI refs, fixtures against schemas, test vectors
+        run: python3 tools/check_contract.py
+
+      - name: Shared fixtures, fonts and tokens are in sync
+        run: tools/sync-shared.sh --check

@@ -1,0 +1,2 @@
+/* Localised Info.plist values (English). */
+"NSLocationWhenInUseUsageDescription" = "We use your location only to show you what is near you. We keep the approximate area, never the address.";

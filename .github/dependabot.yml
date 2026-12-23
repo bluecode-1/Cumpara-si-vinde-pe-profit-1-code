@@ -1,0 +1,30 @@
+# Weekly dependency update pull requests for every client and the CI actions.
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: /android
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      androidx:
+        patterns: ["androidx.*"]
+      kotlin-and-agp:
+        patterns: ["org.jetbrains.kotlin*", "com.android.tools.build*"]
+
+  - package-ecosystem: pub
+    directory: /flutter
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: swift
+    directory: /ios/Packages/ProfitNetKit
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

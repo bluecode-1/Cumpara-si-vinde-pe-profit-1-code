@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texte comune tuturor funcționalităților. Cheile sunt aceleași pe Android, Flutter și iOS. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:locale="ro">
+    <string name="action_continue">Continuă</string>
+    <string name="action_finish">Gata</string>
+    <string name="action_logout">Ieși din cont</string>
+    <string name="action_retry">Reîncearcă</string>
+    <string name="action_open_settings">Deschide setările</string>
+
+    <string name="error_otp_invalid">Codul nu este corect sau a expirat.</string>
+    <string name="error_rate_limited">Prea multe încercări. Încearcă din nou peste câteva minute.</string>
+    <string name="error_network">Nu există conexiune la internet. Verifică rețeaua și încearcă din nou.</string>
+    <string name="error_generic">Ceva nu a mers. Încearcă din nou.</string>
+    <string name="error_server">Serverul nu răspunde momentan. Încearcă din nou puțin mai târziu.</string>
+    <string name="error_timeout">Conexiunea a durat prea mult. Încearcă din nou.</string>
+    <string name="error_session_expired">Sesiunea a expirat. Intră din nou în cont.</string>
+    <string name="error_validation">Verifică datele introduse și încearcă din nou.</string>
+
+    <string name="loading">Se încarcă</string>
+</resources>

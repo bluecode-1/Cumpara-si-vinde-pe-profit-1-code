@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_greeting">Hi, %1$s</string>
+    <string name="home_greeting_no_name">Hi!</string>
+    <string name="home_placeholder">The home screen is under construction.</string>
+</resources>

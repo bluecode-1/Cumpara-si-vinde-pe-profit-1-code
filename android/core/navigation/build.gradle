@@ -1,0 +1,13 @@
+plugins {
+    id 'profitnet.android-library'
+}
+
+// Navigation helpers shared by the app module and the features. core:common stays a plain Java
+// module (no Android dependencies), so anything that needs a NavController lives here.
+android {
+    namespace 'ro.profitnet.app.core.navigation'
+}
+
+dependencies {
+    api libs.androidx.navigation.fragment
+}

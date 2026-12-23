@@ -1,0 +1,11 @@
+# Release signing for the Android app. Copy to `key.properties` (same
+# directory, gitignored) and fill in; never commit the real file or the
+# keystore. Paths are relative to this `android/` directory or absolute.
+#
+# Instead of this file, CI can set the environment variables
+# PROFITNET_KEYSTORE_PATH, PROFITNET_KEYSTORE_PASSWORD, PROFITNET_KEY_ALIAS
+# and PROFITNET_KEY_PASSWORD. See flutter/README.md, "Android release signing".
+storeFile=/absolute/or/relative/path/to/profitnet-upload.jks
+storePassword=
+keyAlias=upload
+keyPassword=

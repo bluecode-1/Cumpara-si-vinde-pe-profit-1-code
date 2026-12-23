@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ (API 31+). The session (tokens) and the local onboarding
+     state belong to this device: they must not reach a cloud backup or
+     another device through a device-to-device transfer. See also
+     full_backup_content.xml (Android 11 and lower) and F-11 in
+     docs/IMPROVEMENTS.md. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <!-- flutter_secure_storage (default names, no storageNamespace): the
+             encrypted values, the wrapped key and the configuration markers.
+             The Keystore key that decrypts them never leaves the device, so a
+             restored copy could not be read anyway. -->
+        <exclude domain="sharedpref" path="FlutterSecureStorage.xml"/>
+        <exclude domain="sharedpref" path="FlutterSecureKeyStorage.xml"/>
+        <exclude domain="sharedpref" path="FlutterSecureStorageConfiguration.xml"/>
+        <exclude domain="sharedpref" path="FlutterSecureStorageConfiguration:FlutterSecureStorage.xml"/>
+        <!-- Drift database (onboarding progress, pending phone number):
+             drift_flutter keeps it in getApplicationDocumentsDirectory(),
+             i.e. <data dir>/app_flutter/profitnet.sqlite (+ -wal, -shm). -->
+        <exclude domain="root" path="app_flutter/"/>
+    </cloud-backup>
+    <device-transfer>
+        <!-- flutter_secure_storage (default names, no storageNamespace): the
+             encrypted values, the wrapped key and the configuration markers.
+             The Keystore key that decrypts them never leaves the device, so a
+             restored copy could not be read anyway. -->
+        <exclude domain="sharedpref" path="FlutterSecureStorage.xml"/>
+        <exclude domain="sharedpref" path="FlutterSecureKeyStorage.xml"/>
+        <exclude domain="sharedpref" path="FlutterSecureStorageConfiguration.xml"/>
+        <exclude domain="sharedpref" path="FlutterSecureStorageConfiguration:FlutterSecureStorage.xml"/>
+        <!-- Drift database (onboarding progress, pending phone number):
+             drift_flutter keeps it in getApplicationDocumentsDirectory(),
+             i.e. <data dir>/app_flutter/profitnet.sqlite (+ -wal, -shm). -->
+        <exclude domain="root" path="app_flutter/"/>
+    </device-transfer>
+</data-extraction-rules>

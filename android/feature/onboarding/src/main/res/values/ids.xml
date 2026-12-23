@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Window decor view tag: how many started screens hold FLAG_SECURE (see SecureScreen). -->
+    <item name="secure_screen_holders" type="id" />
+</resources>

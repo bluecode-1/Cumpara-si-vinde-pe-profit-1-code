@@ -1,0 +1,33 @@
+plugins {
+    id 'profitnet.android-library'
+}
+
+android {
+    namespace 'ro.profitnet.app.core.designsystem'
+}
+
+// The design tokens and fonts in <repo>/design are the source of truth; the colours and fonts
+// in this module are copies. DesignTokenParityTest compares them in place (nothing is copied
+// at build time), so a change on either side that is not mirrored fails the unit tests.
+def designDir = rootProject.layout.projectDirectory.dir('../design')
+def mainResDir = layout.projectDirectory.dir('src/main/res')
+def licenseFile = layout.projectDirectory.file('MANROPE-OFL.txt')
+
+tasks.withType(Test).configureEach {
+    inputs.dir(designDir).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(mainResDir).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(licenseFile).withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty 'profitnet.designDir', designDir.asFile.absolutePath
+    systemProperty 'profitnet.designsystemResDir', mainResDir.asFile.absolutePath
+    systemProperty 'profitnet.fontLicenseFile', licenseFile.asFile.absolutePath
+}
+
+dependencies {
+    implementation project(':core:common')
+
+    api libs.material
+    api libs.androidx.appcompat
+    implementation libs.androidx.core
+
+    testImplementation libs.gson
+}

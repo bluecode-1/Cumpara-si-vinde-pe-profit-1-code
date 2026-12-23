@@ -1,0 +1,109 @@
+{
+  "description": "Phone rule: remove every Unicode whitespace character, then accept 07XXXXXXXX, 7XXXXXXXX or +407XXXXXXXX made of ASCII digits only. `normalized` is the E.164 form, or null when the input is invalid.",
+  "cases": [
+    {
+      "input": "0712345678",
+      "normalized": "+40712345678"
+    },
+    {
+      "input": "712345678",
+      "normalized": "+40712345678"
+    },
+    {
+      "input": "+40712345678",
+      "normalized": "+40712345678"
+    },
+    {
+      "input": "0712 345 678",
+      "normalized": "+40712345678"
+    },
+    {
+      "input": " +40 712 345 678 ",
+      "normalized": "+40712345678"
+    },
+    {
+      "input": "0712\u00a0345\u00a0678",
+      "normalized": "+40712345678"
+    },
+    {
+      "input": "0712\u202f345\u2009678",
+      "normalized": "+40712345678"
+    },
+    {
+      "input": "0712\t345\n678",
+      "normalized": "+40712345678"
+    },
+    {
+      "input": "0712\u3000345678",
+      "normalized": "+40712345678"
+    },
+    {
+      "input": "",
+      "normalized": null
+    },
+    {
+      "input": "   ",
+      "normalized": null
+    },
+    {
+      "input": "0212345678",
+      "normalized": null
+    },
+    {
+      "input": "071234567",
+      "normalized": null
+    },
+    {
+      "input": "07123456789",
+      "normalized": null
+    },
+    {
+      "input": "0040712345678",
+      "normalized": null
+    },
+    {
+      "input": "40712345678",
+      "normalized": null
+    },
+    {
+      "input": "+41712345678",
+      "normalized": null
+    },
+    {
+      "input": "0712-345-678",
+      "normalized": null
+    },
+    {
+      "input": "0712.345.678",
+      "normalized": null
+    },
+    {
+      "input": "07a2345678",
+      "normalized": null
+    },
+    {
+      "input": "\u0660\u0667\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668",
+      "normalized": null
+    },
+    {
+      "input": "07123456\uff17\uff18",
+      "normalized": null
+    },
+    {
+      "input": "0\ufe0f\u20e3712345678",
+      "normalized": null
+    },
+    {
+      "input": "071234567\u03018",
+      "normalized": null
+    },
+    {
+      "input": "++40712345678",
+      "normalized": null
+    },
+    {
+      "input": "+40 0712345678",
+      "normalized": null
+    }
+  ]
+}
